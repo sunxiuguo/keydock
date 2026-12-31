@@ -1,0 +1,25 @@
+name = "keydock-license-hub"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "keydock"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+KEYDOCK_ALLOWED_ORIGIN = "*"
+KEYDOCK_KEY_ID = "kd_live_2027"
+
+# Set secrets via `npx wrangler secret put <NAME> --config worker/wrangler.toml`:
+# - KEYDOCK_ADMIN_KEY
+# - CREEM_WEBHOOK_SECRET
+# - STRIPE_WEBHOOK_SECRET
+# - PADDLE_WEBHOOK_SECRET
+# - AFDIAN_WEBHOOK_SECRET   (signed gateway HMAC-SHA256 mode)
+# - AFDIAN_USER_ID          (native Afdian query-order verification mode)
+# - AFDIAN_API_TOKEN        (native Afdian query-order verification mode)
+# - ED25519_PRIVATE_KEY_HEX
+# Optional server-side plan catalog JSON (maps price_id/product_id/plan_id -> seats/tier):
+# - KEYDOCK_PLAN_CATALOG_JSON

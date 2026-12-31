@@ -1,0 +1,48 @@
+{
+  "name": "keydock",
+  "version": "1.0.0",
+  "description": "MoR-agnostic software licensing, Ed25519 offline license signing, and 100% drop-in Lemon Squeezy 2027 migration hub.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://sunxiuguo.github.io/keydock/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sunxiuguo/keydock.git"
+  },
+  "keywords": [
+    "lemon-squeezy",
+    "license-api",
+    "software-licensing",
+    "ed25519",
+    "cloudflare-workers",
+    "cloudflare-d1",
+    "creem",
+    "stripe",
+    "paddle",
+    "afdian",
+    "merchant-of-record"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && tsc -p worker/tsconfig.json --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4174",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit && tsc -p worker/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@noble/ed25519": "^2.2.3",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/react": "^19.0.6",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}
