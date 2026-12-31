@@ -11,7 +11,12 @@ import { HeaderBar } from './components/HeaderBar.tsx';
 import { ImportModal } from './components/ImportModal.tsx';
 import { SandboxTab } from './components/SandboxTab.tsx';
 import { SignerTab } from './components/SignerTab.tsx';
+import {
+  KEYDOCK_PLAN_OPTIONS,
+  SprintBookingModal,
+} from './components/SprintBookingModal.tsx';
 import { WebhooksDeployTab } from './components/WebhooksDeployTab.tsx';
+import type { PaymentRailOption } from './core/lead-api.ts';
 import { KeyDockLicenseEngine } from './core/license-engine.ts';
 import { parseAndAuditLemonSqueezyExport } from './core/ls-migration.ts';
 import { InMemoryLicenseStore } from './core/store.ts';
@@ -55,6 +60,10 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [activeTab, setActiveTab] = useState<TabId>('audit');
   const [importOpen, setImportOpen] = useState(false);
+  const [bookingState, setBookingState] = useState<{
+    plan: string;
+    paymentMethod: PaymentRailOption;
+  } | null>(null);
   const [storeVersion, setStoreVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -204,6 +213,9 @@ export function App() {
             datasetSubtitle={loaded.subtitle}
             report={loaded.report}
             onTestKeyInSandbox={handleTestKeyInSandbox}
+            onOpenBooking={(plan, paymentMethod = 'usd-invoice') =>
+              setBookingState({ plan, paymentMethod })
+            }
             onNotify={notify}
           />
         )}
@@ -230,6 +242,9 @@ export function App() {
             store={loaded.store}
             onStoreMutated={() => setStoreVersion((v) => v + 1)}
             onTestKeyInSandbox={handleTestKeyInSandbox}
+            onOpenBooking={(plan, paymentMethod = 'usd-invoice') =>
+              setBookingState({ plan, paymentMethod })
+            }
             onNotify={notify}
           />
         )}
@@ -244,9 +259,15 @@ export function App() {
             <a href="https://github.com/sunxiuguo/keydock" target="_blank" rel="noreferrer">
               GitHub Repository
             </a>
-            <a href="mailto:sunxg5512@gmail.com?subject=KeyDock%2048h%20Zero-Downtime%20Migration%20Sprint%20(%24299-%24450)">
-              48h Migration Sprint ($299–$450) · sunxg5512@gmail.com
-            </a>
+            <button
+              type="button"
+              className="kd-btn kd-btn-sm"
+              onClick={() =>
+                setBookingState({ plan: KEYDOCK_PLAN_OPTIONS[0], paymentMethod: 'usd-invoice' })
+              }
+            >
+              Book 48h Migration Sprint ($299–$450)
+            </button>
           </div>
         </div>
       </footer>
@@ -255,6 +276,14 @@ export function App() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImport={handleImportCustom}
+      />
+
+      <SprintBookingModal
+        open={bookingState !== null}
+        initialPlan={bookingState?.plan ?? KEYDOCK_PLAN_OPTIONS[0]}
+        initialPaymentMethod={bookingState?.paymentMethod ?? 'usd-invoice'}
+        onClose={() => setBookingState(null)}
+        onNotify={notify}
       />
 
       {toast && (

@@ -6,11 +6,14 @@ import {
   Clock,
   Code2,
   Copy,
+  CreditCard,
   Download,
-  Mail,
   Search,
+  Send,
   ShieldAlert,
 } from 'lucide-react';
+import type { PaymentRailOption } from '../core/lead-api.ts';
+import { KEYDOCK_PLAN_OPTIONS } from './SprintBookingModal.tsx';
 import {
   generateD1MigrationSql,
   generateJsonSeed,
@@ -25,6 +28,7 @@ interface AuditTabProps {
   datasetSubtitle: string;
   report: MigrationAuditReport;
   onTestKeyInSandbox: (licenseKey: string) => void;
+  onOpenBooking: (plan: string, paymentMethod?: PaymentRailOption) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -109,6 +113,7 @@ export function AuditTab({
   datasetSubtitle,
   report,
   onTestKeyInSandbox,
+  onOpenBooking,
   onNotify,
 }: AuditTabProps) {
   const [filter, setFilter] = useState<FilterMode>('all');
@@ -581,14 +586,24 @@ export function AuditTab({
               Self-host KeyDock free forever (MIT), or hand off your Lemon Squeezy → Cloudflare Workers + D1 cutover before the March 31, 2027 shutdown — zero downtime for keys with exported instance UUIDs (keys missing UUIDs need a pre-cutover <code>/v1/license-key-instances</code> export or re-activation via a +1 grace seat).
             </p>
           </div>
-          <a
-            href="mailto:sunxg5512@gmail.com?subject=KeyDock%2048h%20Zero-Downtime%20Migration%20Sprint%20(%24299-%24450)&body=Hi%20Lubai%2C%0D%0A%0D%0AWe%20want%20to%20book%20a%2048h%20KeyDock%20Lemon%20Squeezy%20migration%20sprint%20(%24299-%24450).%0D%0A%0D%0A-%20Active%20licenses%20%2F%20products%3A%0D%0A-%20Target%20MoR%20(Stripe%20%2F%20Creem%20%2F%20Paddle%20%2F%20Afdian)%3A%0D%0A-%20Target%20cutover%20date%3A"
-            className="kd-btn kd-btn-primary"
-            style={{ flexShrink: 0 }}
-          >
-            <Mail size={14} />
-            <span>Book 48h Sprint ($299–$450)</span>
-          </a>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[0])}
+            >
+              <Send size={14} />
+              <span>Book 48h Sprint ($299–$450)</span>
+            </button>
+            <button
+              type="button"
+              className="kd-btn"
+              onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[0], 'afdian-cny')}
+            >
+              <CreditCard size={14} />
+              <span>CNY 爱发电预约 (取单号)</span>
+            </button>
+          </div>
         </div>
 
         <div className="kd-sprint-grid">

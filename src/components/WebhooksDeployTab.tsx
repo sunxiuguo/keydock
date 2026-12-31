@@ -4,12 +4,14 @@ import {
   Check,
   Cloud,
   Copy,
-  Mail,
+  CreditCard,
   Send,
   ShieldAlert,
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
+import type { PaymentRailOption } from '../core/lead-api.ts';
+import { KEYDOCK_PLAN_OPTIONS } from './SprintBookingModal.tsx';
 import type { KeyDockLicenseEngine } from '../core/license-engine.ts';
 import {
   buildSignedWebhookFixture,
@@ -28,6 +30,7 @@ interface WebhooksDeployTabProps {
   store: InMemoryLicenseStore;
   onStoreMutated: () => void;
   onTestKeyInSandbox: (key: string) => void;
+  onOpenBooking: (plan: string, paymentMethod?: PaymentRailOption) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -60,6 +63,7 @@ export function WebhooksDeployTab({
   store,
   onStoreMutated,
   onTestKeyInSandbox,
+  onOpenBooking,
   onNotify,
 }: WebhooksDeployTabProps) {
   const [provider, setProvider] = useState<WebhookProvider>('creem');
@@ -444,14 +448,15 @@ export function WebhooksDeployTab({
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Indie: 10k active licenses · Studio: 100k licenses &amp; multi-product audit logs</li>
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Automated daily D1 snapshots, webhook retries &amp; uptime alerts</li>
             </ul>
-            <a
-              href="mailto:sunxg5512@gmail.com?subject=KeyDock%20Managed%20Cloud%20(%2419%2F%2449%20Plan)"
+            <button
+              type="button"
               className="kd-btn"
               style={{ width: '100%' }}
+              onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[2])}
             >
-              <Mail size={14} />
+              <Send size={14} />
               <span>Request Managed Hosting</span>
-            </a>
+            </button>
           </div>
 
           <div className="kd-plan featured">
@@ -467,14 +472,26 @@ export function WebhooksDeployTab({
               <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$450 Multi-Product:</strong> Missing-UUID export or +1 grace-seat re-activation plan, PayPal subscriber rebind kit &amp; verified webhooks for up to 2 MoRs (Creem, Stripe, Paddle, or Afdian)</li>
               <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> Delivered in 48 hours inside your Cloudflare account with rollback runbook — zero downtime for keys with preserved instance UUIDs</li>
             </ul>
-            <a
-              href="mailto:sunxg5512@gmail.com?subject=KeyDock%2048h%20Zero-Downtime%20Migration%20Sprint%20(%24299-%24450)&body=Hi%20Lubai%2C%0D%0A%0D%0AWe%20want%20to%20book%20a%2048h%20KeyDock%20Lemon%20Squeezy%20migration%20sprint%20(%24299-%24450).%0D%0A%0D%0A-%20Active%20licenses%20%2F%20products%3A%0D%0A-%20Target%20MoR%20(Stripe%20%2F%20Creem%20%2F%20Paddle%20%2F%20Afdian)%3A%0D%0A-%20Target%20cutover%20date%3A"
-              className="kd-btn kd-btn-primary"
-              style={{ width: '100%' }}
-            >
-              <Mail size={14} />
-              <span>Book 48h Sprint ($299–$450)</span>
-            </a>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                style={{ width: '100%' }}
+                onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[0])}
+              >
+                <Send size={14} />
+                <span>Book 48h Sprint ($299–$450)</span>
+              </button>
+              <button
+                type="button"
+                className="kd-btn"
+                style={{ width: '100%' }}
+                onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[0], 'afdian-cny')}
+              >
+                <CreditCard size={14} />
+                <span>CNY 爱发电预约 (¥1,999–¥2,999)</span>
+              </button>
+            </div>
           </div>
         </div>
       </section>
