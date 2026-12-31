@@ -244,8 +244,8 @@ export function App() {
             <a href="https://github.com/sunxiuguo/keydock" target="_blank" rel="noreferrer">
               GitHub Repository
             </a>
-            <a href="mailto:sunxg5512@gmail.com?subject=KeyDock%202027%20Migration%20Inquiry">
-              2027 Exodus Support (sunxg5512@gmail.com)
+            <a href="mailto:sunxg5512@gmail.com?subject=KeyDock%2048h%20Zero-Downtime%20Migration%20Sprint%20(%24299-%24450)">
+              48h Migration Sprint ($299–$450) · sunxg5512@gmail.com
             </a>
           </div>
         </div>

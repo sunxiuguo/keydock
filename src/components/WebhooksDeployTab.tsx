@@ -392,15 +392,15 @@ export function WebhooksDeployTab({
         </div>
       </section>
 
-      {/* Part 3: Commercial Cloud & 2027 Exodus Rescue Pack */}
+      {/* Part 3: Self-Host Free, Managed Hosting & 48h Fixed-Price Migration Sprint */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="kd-section-head">
           <div>
             <h2 className="kd-h2" style={{ fontSize: 17 }}>
-              Self-Host Free (MIT) or Move Before March 31, 2027 With Managed Hosting
+              Need a 48h Fixed-Price Setup / Zero-Downtime Migration Sprint? ($299–$450)
             </h2>
             <p className="kd-subtitle">
-              Keygen starts at $99/mo + $995/yr for a custom domain ($2,183/yr). KeyDock keeps custom domains included with zero MoR lock-in.
+              Keygen&apos;s paid hosted Starter plan starts at $99/mo + $995/yr for a custom domain ($2,183/yr). Self-host KeyDock free forever (MIT), or book a fixed-scope 48h cutover sprint in your own Cloudflare account.
             </p>
           </div>
         </div>
@@ -416,7 +416,7 @@ export function WebhooksDeployTab({
             </div>
             <ul className="kd-plan-list">
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> 100% Lemon Squeezy drop-in API on your Cloudflare Workers + D1</li>
-              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Ed25519 offline token signing + Creem, Stripe, Paddle & Afdian adapters</li>
+              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Ed25519 offline token signing + Creem, Stripe, Paddle &amp; Afdian adapters</li>
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Unlimited keys, custom domains, and full source control</li>
             </ul>
             <a
@@ -427,7 +427,7 @@ export function WebhooksDeployTab({
               style={{ width: '100%' }}
             >
               <Cloud size={14} />
-              <span>Clone & Deploy Worker</span>
+              <span>Clone &amp; Deploy Worker</span>
             </a>
           </div>
 
@@ -441,8 +441,8 @@ export function WebhooksDeployTab({
             </div>
             <ul className="kd-plan-list">
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Custom domain SSL included ($0 extra vs Keygen $995/yr)</li>
-              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Indie: 10k active licenses · Studio: 100k licenses & multi-product audit logs</li>
-              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Automated daily D1 snapshots, webhook retries & uptime alerts</li>
+              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Indie: 10k active licenses · Studio: 100k licenses &amp; multi-product audit logs</li>
+              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Automated daily D1 snapshots, webhook retries &amp; uptime alerts</li>
             </ul>
             <a
               href="mailto:sunxg5512@gmail.com?subject=KeyDock%20Managed%20Cloud%20(%2419%2F%2449%20Plan)"
@@ -450,30 +450,30 @@ export function WebhooksDeployTab({
               style={{ width: '100%' }}
             >
               <Mail size={14} />
-              <span>Request Early Cloud Access</span>
+              <span>Request Managed Hosting</span>
             </a>
           </div>
 
           <div className="kd-plan featured">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontWeight: 700, fontSize: 15 }}>2027 Exodus Rescue Pack</span>
-              <span className="kd-badge danger">Q1 2027 Window</span>
+              <span style={{ fontWeight: 700, fontSize: 15 }}>48h Migration Sprint</span>
+              <span className="kd-badge danger">48h SLA · Fixed-Price</span>
             </div>
             <div className="kd-plan-price tabular">
-              $149 <span className="kd-plan-period">one-time buyout</span>
+              $299–$450 <span className="kd-plan-period">one-time</span>
             </div>
             <ul className="kd-plan-list">
-              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> Done-with-you Lemon Squeezy CSV/API audit & zero-downtime D1 cutover</li>
-              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> PayPal subscriber rebind campaign pack & grace-seat migration scripts</li>
-              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> Live webhook wiring for Creem.io, Stripe, Paddle, or Afdian (CNY/USD)</li>
+              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$299 Single-App:</strong> Lemon Squeezy CSV/API + instance UUID audit, D1 import, Cloudflare Worker + custom domain SSL &amp; live contract verification</li>
+              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$450 Multi-Product:</strong> Missing-UUID export or +1 grace-seat re-activation plan, PayPal subscriber rebind kit &amp; verified webhooks for up to 2 MoRs (Creem, Stripe, Paddle, or Afdian)</li>
+              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> Delivered in 48 hours inside your Cloudflare account with rollback runbook — zero downtime for keys with preserved instance UUIDs</li>
             </ul>
             <a
-              href="mailto:sunxg5512@gmail.com?subject=KeyDock%202027%20Exodus%20Rescue%20Pack%20(%24149)"
+              href="mailto:sunxg5512@gmail.com?subject=KeyDock%2048h%20Zero-Downtime%20Migration%20Sprint%20(%24299-%24450)&body=Hi%20Lubai%2C%0D%0A%0D%0AWe%20want%20to%20book%20a%2048h%20KeyDock%20Lemon%20Squeezy%20migration%20sprint%20(%24299-%24450).%0D%0A%0D%0A-%20Active%20licenses%20%2F%20products%3A%0D%0A-%20Target%20MoR%20(Stripe%20%2F%20Creem%20%2F%20Paddle%20%2F%20Afdian)%3A%0D%0A-%20Target%20cutover%20date%3A"
               className="kd-btn kd-btn-primary"
               style={{ width: '100%' }}
             >
               <Mail size={14} />
-              <span>Book Rescue Migration (sunxg5512@gmail.com)</span>
+              <span>Book 48h Sprint ($299–$450)</span>
             </a>
           </div>
         </div>

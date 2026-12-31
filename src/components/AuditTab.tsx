@@ -3,9 +3,11 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Check,
+  Clock,
   Code2,
   Copy,
   Download,
+  Mail,
   Search,
   ShieldAlert,
 } from 'lucide-react';
@@ -559,6 +561,54 @@ export function AuditTab({
             >
               Next
             </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Fixed-Price 48h Zero-Downtime Migration Sprint Callout */}
+      <section className="kd-sprint-banner" aria-label="48h Fixed-Price Migration Sprint">
+        <div className="kd-sprint-top">
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h2 className="kd-h2">
+                Need a 48h Fixed-Price Setup / Zero-Downtime Migration Sprint? ($299–$450)
+              </h2>
+              <span className="kd-badge accent">
+                <Clock size={12} /> 48h SLA · Fixed Scope
+              </span>
+            </div>
+            <p className="kd-subtitle" style={{ marginTop: 4 }}>
+              Self-host KeyDock free forever (MIT), or hand off your Lemon Squeezy → Cloudflare Workers + D1 cutover before the March 31, 2027 shutdown — zero downtime for keys with exported instance UUIDs (keys missing UUIDs need a pre-cutover <code>/v1/license-key-instances</code> export or re-activation via a +1 grace seat).
+            </p>
+          </div>
+          <a
+            href="mailto:sunxg5512@gmail.com?subject=KeyDock%2048h%20Zero-Downtime%20Migration%20Sprint%20(%24299-%24450)&body=Hi%20Lubai%2C%0D%0A%0D%0AWe%20want%20to%20book%20a%2048h%20KeyDock%20Lemon%20Squeezy%20migration%20sprint%20(%24299-%24450).%0D%0A%0D%0A-%20Active%20licenses%20%2F%20products%3A%0D%0A-%20Target%20MoR%20(Stripe%20%2F%20Creem%20%2F%20Paddle%20%2F%20Afdian)%3A%0D%0A-%20Target%20cutover%20date%3A"
+            className="kd-btn kd-btn-primary"
+            style={{ flexShrink: 0 }}
+          >
+            <Mail size={14} />
+            <span>Book 48h Sprint ($299–$450)</span>
+          </a>
+        </div>
+
+        <div className="kd-sprint-grid">
+          <div className="kd-sprint-item">
+            <Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
+            <span>
+              <strong>$299 Single-App Cutover:</strong> Full Lemon Squeezy CSV/API + instance UUID audit, D1 schema &amp; seed import, Workers custom domain SSL, and live <code>/activate</code> + <code>/validate</code> smoke test
+            </span>
+          </div>
+          <div className="kd-sprint-item">
+            <Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
+            <span>
+              <strong>$450 Multi-Product &amp; PayPal Sprint:</strong> Multi-product D1 migration, missing-UUID export/re-activation grace-seat policy, PayPal rebind email kit, and verified webhook wiring for up to 2 MoRs (choose from Stripe, Creem, Paddle, or Afdian)
+            </span>
+          </div>
+          <div className="kd-sprint-item">
+            <Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
+            <span>
+              <strong>48h SLA &amp; Full Ownership:</strong> Runs inside your own Cloudflare account with zero ongoing vendor lock-in; delivered with verification log &amp; rollback steps within 48 hours
+            </span>
           </div>
         </div>
       </section>

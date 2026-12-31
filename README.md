@@ -6,7 +6,9 @@
 [![Deploy: Cloudflare Workers + D1](https://img.shields.io/badge/Edge-Cloudflare%20Workers%20%2B%20D1-137347.svg)](#self-host-on-cloudflare-workers--d1)
 [![Live Workbench](https://img.shields.io/badge/Live%20Demo-Migration%20Workbench-0F4C81.svg)](https://sunxiuguo.github.io/keydock/)
 
-**[Open the Live Browser Workbench → https://sunxiuguo.github.io/keydock/](https://sunxiuguo.github.io/keydock/)** *(100% client-side — your exported keys never leave your browser)*
+**[Open the Live Browser Workbench → https://sunxiuguo.github.io/keydock/](https://sunxiuguo.github.io/keydock/)** *(100% client-side — your exported keys never leave your browser)* · [**48h Migration Sprint ($299–$450)**](#need-a-48h-fixed-price-setup--zero-downtime-migration-sprint-299450)
+
+![KeyDock Migration Audit Workbench](docs/assets/keydock-migration-audit.png)
 
 ---
 
@@ -18,8 +20,6 @@ If you ship a macOS app, VS Code extension, Electron tool, or CLI whose shipped 
 
 1. Pay **$99/month + $995/year for a custom domain ($2,183/year)** on legacy enterprise licensing SaaS like Keygen, or
 2. Deploy **KeyDock** on Cloudflare Workers + D1 (**Workers Free Tier: 100,000 requests/day; D1 Free Tier: 5M row reads/day + 100,000 row writes/day** — since each `/activate` writes multiple table and index rows, the free tier comfortably covers indie & small-team apps handling tens of thousands of daily read-only `/validate` calls plus thousands to tens of thousands of `/activate` calls), import your Lemon Squeezy CSV/JSON export, and change **one line** in your client (`LICENSE_API_BASE`).
-
-![KeyDock Migration Audit Workbench](docs/screenshots/desktop-audit.png)
 
 ---
 
@@ -47,7 +47,7 @@ Both official `application/x-www-form-urlencoded` and `application/json` request
   });
 ```
 
-![KeyDock Drop-in API Sandbox](docs/screenshots/desktop-sandbox.png)
+![KeyDock Drop-in API Sandbox](docs/assets/keydock-api-sandbox.png)
 
 ---
 
@@ -155,15 +155,19 @@ npm run build     # Build static bundle into dist/ (GitHub Pages compatible via 
 
 ---
 
-## Managed Hosting & Q1 2027 Exodus Rescue Pack
+## Need a 48h Fixed-Price Setup / Zero-Downtime Migration Sprint? ($299–$450)
 
-Need zero-downtime migration before **March 31, 2027** without managing Cloudflare Workers yourself?
+KeyDock core (Workbench, Cloudflare Workers + D1 API, Ed25519 offline signing, and all 4 MoR webhook adapters) is **MIT licensed and free forever**. If you want a done-with-you cutover off Lemon Squeezy before **March 31, 2027** inside your own Cloudflare account, fixed-scope 48h sprints are available:
 
-- **KeyDock Indie Cloud ($19/mo)** — Up to 10,000 active licenses, custom domain SSL included, daily D1 snapshots, automated webhook retries.
-- **KeyDock Studio Cloud ($49/mo)** — Up to 100,000 active licenses, multi-product isolation, team audit logs, priority webhook SLA.
-- **Q1 2027 Exodus Rescue Pack ($149 one-time)** — Done-with-you Lemon Squeezy export audit, PayPal subscriber rebind campaign kit, D1 cutover verification, and live Creem / Stripe / Paddle / Afdian webhook setup.
+| Sprint Package | Fixed Price | Deliverables & Acceptance Scope | SLA |
+| :--- | :--- | :--- | :--- |
+| **Single-App Zero-Downtime Cutover** | **$299** | Full Lemon Squeezy CSV + `/v1/license-key-instances` audit, Cloudflare Workers + D1 deployment with custom domain SSL, atomic SQL seed import, live `/activate` + `/validate` + `/deactivate` contract verification, and rollback runbook | **48 hours** from export & CF access |
+| **Multi-Product + PayPal & Dual-MoR Sprint** | **$450** | Multi-product D1 migration, missing-UUID export or `+1` grace-seat re-activation plan, PayPal subscriber rebind campaign kit, verified webhook wiring for **up to 2 MoRs** (choose from Creem, Stripe, Paddle, or Afdian), and client Base URL cutover checklist | **48 hours** from export & CF access |
 
-Direct inquiries & billing (Creem / Afdian / Invoice): **[sunxg5512@gmail.com](mailto:sunxg5512@gmail.com?subject=KeyDock%202027%20Exodus%20Migration)**
+> **Zero-Downtime Cutover Scope:** Existing devices validate seamlessly without re-activation when authentic Lemon Squeezy instance UUIDs (`/v1/license-key-instances`) are exported and imported. Keys exported without instance UUIDs require either fetching `/v1/license-key-instances` before cutover or client re-activation (supported via a `+1` grace seat), because `/v1/licenses/validate` strictly returns `400` for unknown `instance_id` values.
+
+- **One-click booking / scope check:** [**Email sunxg5512@gmail.com to book a 48h KeyDock Migration Sprint →**](mailto:sunxg5512@gmail.com?subject=KeyDock%2048h%20Zero-Downtime%20Migration%20Sprint%20(%24299-%24450)&body=Hi%20Lubai%2C%0D%0A%0D%0AWe%20want%20to%20book%20a%2048h%20KeyDock%20Lemon%20Squeezy%20migration%20sprint%20(%24299-%24450).%0D%0A%0D%0A-%20Active%20licenses%20%2F%20products%3A%0D%0A-%20Target%20MoR%20(Stripe%20%2F%20Creem%20%2F%20Paddle%20%2F%20Afdian)%3A%0D%0A-%20Target%20cutover%20date%3A)
+- Prefer managed hosting instead of self-hosting? Optional **KeyDock Indie Cloud ($19/mo, 10k active licenses)** and **Studio Cloud ($49/mo, 100k licenses)** include custom domain SSL and daily D1 snapshots.
 
 ---
 
