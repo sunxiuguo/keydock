@@ -1,6 +1,6 @@
 # KeyDock
 
-**MoR-agnostic software licensing, Ed25519 offline token signing, and a 100% drop-in replacement for the Lemon Squeezy License API before the March 31, 2027 shutdown.**
+**MoR-agnostic software licensing, Ed25519 offline token signing, and a compatibility layer for the Lemon Squeezy License API before the March 31, 2027 shutdown.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F4C81.svg)](LICENSE)
 [![Deploy: Cloudflare Workers + D1](https://img.shields.io/badge/Edge-Cloudflare%20Workers%20%2B%20D1-137347.svg)](#self-host-on-cloudflare-workers--d1)
@@ -16,22 +16,22 @@
 
 Lemon Squeezy closed new store signups on **November 16, 2026**, and will permanently shut down payment processing and its License API on **March 31, 2027** with no extensions. Stripe Managed Payments does not include License Key activation, machine-seat enforcement, or digital license delivery.
 
-If you ship a macOS app, VS Code extension, Electron tool, or CLI whose shipped binaries call `https://api.lemonsqueezy.com/v1/licenses/*`, you have two options:
+If you ship a macOS app, VS Code extension, Electron tool, or CLI whose shipped binaries call `https://api.lemonsqueezy.com/v1/licenses/*`, compare several migration options:
 
-1. Pay **$99/month + $995/year for a custom domain ($2,183/year)** on legacy enterprise licensing SaaS like Keygen, or
+1. Evaluate licensing platforms such as [Keygen](https://keygen.sh/pricing/) (including its free self-hosted Community Edition) or [Keypost](https://github.com/GanymedeNil/Keypost), a self-hosted Stripe digital-fulfillment and license migration service. Validate fit and total operating cost for your workflow.
 2. Deploy **KeyDock** on Cloudflare Workers + D1 (**Workers Free Tier: 100,000 requests/day; D1 Free Tier: 5M row reads/day + 100,000 row writes/day** — since each `/activate` writes multiple table and index rows, the free tier comfortably covers indie & small-team apps handling tens of thousands of daily read-only `/validate` calls plus thousands to tens of thousands of `/activate` calls), import your Lemon Squeezy CSV/JSON export, and change **one line** in your client (`LICENSE_API_BASE`).
 
 ---
 
-## 1-Minute Drop-In Migration (Zero Client Rewrite)
+## License API Base-URL Migration
 
-KeyDock implements the exact Lemon Squeezy License API contract for:
+KeyDock implements a Lemon Squeezy License API compatibility layer for:
 
 - `POST /v1/licenses/activate`
 - `POST /v1/licenses/validate`
 - `POST /v1/licenses/deactivate`
 
-Both official `application/x-www-form-urlencoded` and `application/json` request bodies are accepted, responses preserve `{ activated, valid, deactivated, error, license_key, instance, meta }` verbatim, and HTTP status codes match Lemon Squeezy strictly (`200` valid/activated/deactivated, `400` disabled/expired/limit-reached/invalid-instance, `404` unknown key or unknown deactivation instance, `422` missing required fields).
+The API accepts the documented `application/x-www-form-urlencoded` request body as well as JSON. It returns LS-style response fields (`activated`, `valid`, `deactivated`, `error`, `license_key`, `instance`, `meta`), including `404` for an unknown instance on validate or deactivate, `400` for disabled/expired/activation-limit errors, and `422` for missing required fields. These paths are exercised by local contract tests; full live-service equivalence is not established. Verify your client’s exact response handling before changing its base URL.
 
 ```diff
 - const LICENSE_API_BASE = "https://api.lemonsqueezy.com";
@@ -55,7 +55,7 @@ Both official `application/x-www-form-urlencoded` and `application/json` request
 
 - **Lemon Squeezy Export Auditor & One-Click D1 Migration (`src/core/ls-migration.ts`)**
   Parses real Lemon Squeezy CSV exports, REST API `/v1/license-keys?include=license-key-instances` JSON:API dumps, and KeyDock Seeds directly in the browser. Preserves authentic Lemon Squeezy `License Key Instance` `identifier` UUIDs, honors `disabled` boolean flags, keeps missing `variant_id` nullable (no fabricated defaults), and automatically flags:
-  - **Seamless Drop-in Keys** (authentic instance UUIDs preserved — ready for Base URL cutover only)
+  - **Base-URL Migration Candidates** (export checks pass; validate client behavior, entitlement state and rollback in staging)
   - **Manual Review / Grace Seat (`instances_missing_uuid`)** (active seats reported without real Lemon Squeezy instance UUIDs — never fabricated, flagged to export `/v1/license-key-instances` or grant `+1` grace seat)
   - **Activation-Limit-Reached Keys** (e.g., `3/3` active machines needing instance preservation or `+1` cutover grace seat)
   - **PayPal Rebind Risk** (recurring PayPal subscriptions that cannot auto-transfer out of Lemon Squeezy before March 31, 2027)
@@ -78,9 +78,9 @@ Both official `application/x-www-form-urlencoded` and `application/json` request
 
 | Capability | KeyDock Self-Host (MIT) | KeyDock Cloud (Indie / Studio) | Keygen (Starter) | Lemon Squeezy |
 | :--- | :--- | :--- | :--- | :--- |
-| **Base Price** | **$0 / forever** (Workers Free: 100k req/day; D1 Free: 5M reads + 100k row writes/day) | **$19/mo** (Indie) · **$49/mo** (Studio) | $99/mo ($1,188/yr) | Shutting down **2027-03-31** |
-| **Custom Domain SSL** | Included ($0) | Included ($0) | +$995/yr ($2,183/yr total) | N/A |
-| **Lemon Squeezy Drop-In API** | 100% exact contract (`200/400/404/422`) | 100% exact contract | Requires full client rewrite | Native (sunset 2027-03-31) |
+| **Base Price** | MIT software; Cloudflare usage limits apply | **$19/mo** (Indie) · **$49/mo** (Studio) | [Cloud pricing; free self-hosted CE available](https://keygen.sh/pricing/) | Shutting down **2027-03-31** |
+| **Custom Domain SSL** | Depends on hosting setup | Included ($0) | Depends on plan or self-hosted setup | N/A |
+| **Lemon Squeezy License API** | Compatibility layer (`200/400/404/422` tested locally) | Compatibility layer | Different API; adaptation may be required | Native (sunset 2027-03-31) |
 | **Offline Ed25519 Tokens** | Built-in (`KD1.*`, fail-closed `mid`) | Built-in (`KD1.*`) | Built-in | Not supported |
 | **MoR Support** | Creem, Stripe, Paddle, Afdian | Creem, Stripe, Paddle, Afdian | Manual integration | Locked to Lemon Squeezy |
 | **Migration Audit & PayPal Risk** | Browser workbench + D1 SQL | Managed + white-glove option | Manual | Manual CSV export |
@@ -164,7 +164,7 @@ KeyDock core (Workbench, Cloudflare Workers + D1 API, Ed25519 offline signing, a
 | **Single-App Zero-Downtime Cutover** | **$299** | Full Lemon Squeezy CSV + `/v1/license-key-instances` audit, Cloudflare Workers + D1 deployment with custom domain SSL, atomic SQL seed import, live `/activate` + `/validate` + `/deactivate` contract verification, and rollback runbook | **48 hours** from export & CF access |
 | **Multi-Product + PayPal & Dual-MoR Sprint** | **$450** | Multi-product D1 migration, missing-UUID export or `+1` grace-seat re-activation plan, PayPal subscriber rebind campaign kit, verified webhook wiring for **up to 2 MoRs** (choose from Creem, Stripe, Paddle, or Afdian), and client Base URL cutover checklist | **48 hours** from export & CF access |
 
-> **Zero-Downtime Cutover Scope:** Existing devices validate seamlessly without re-activation when authentic Lemon Squeezy instance UUIDs (`/v1/license-key-instances`) are exported and imported. Keys exported without instance UUIDs require either fetching `/v1/license-key-instances` before cutover or client re-activation (supported via a `+1` grace seat), because `/v1/licenses/validate` strictly returns `400` for unknown `instance_id` values.
+> **Zero-Downtime Cutover Scope:** Preserving authentic Lemon Squeezy instance UUIDs (`/v1/license-key-instances`) is necessary for existing clients that validate by instance ID. Keys exported without instance UUIDs require either fetching `/v1/license-key-instances` before cutover or a planned client re-activation (a `+1` grace seat is available for review), because `/v1/licenses/validate` returns `404` for an unknown `instance_id`. Verify client endpoint configuration, entitlement states, actual imported IDs, and rollback in a staging environment before cutover; uninterrupted production operation is not guaranteed.
 
 - **One-click booking / scope check:** [**Email sunxg5512@gmail.com to book a 48h KeyDock Migration Sprint →**](mailto:sunxg5512@gmail.com?subject=KeyDock%2048h%20Zero-Downtime%20Migration%20Sprint%20(%24299-%24450)&body=Hi%20Lubai%2C%0D%0A%0D%0AWe%20want%20to%20book%20a%2048h%20KeyDock%20Lemon%20Squeezy%20migration%20sprint%20(%24299-%24450).%0D%0A%0D%0A-%20Active%20licenses%20%2F%20products%3A%0D%0A-%20Target%20MoR%20(Stripe%20%2F%20Creem%20%2F%20Paddle%20%2F%20Afdian)%3A%0D%0A-%20Target%20cutover%20date%3A)
 - Prefer managed hosting instead of self-hosting? Optional **KeyDock Indie Cloud ($19/mo, 10k active licenses)** and **Studio Cloud ($49/mo, 100k licenses)** include custom domain SSL and daily D1 snapshots.

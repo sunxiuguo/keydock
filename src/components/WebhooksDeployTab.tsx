@@ -419,7 +419,7 @@ export function WebhooksDeployTab({
               $0 <span className="kd-plan-period">/ forever</span>
             </div>
             <ul className="kd-plan-list">
-              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> 100% Lemon Squeezy drop-in API on your Cloudflare Workers + D1</li>
+              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Lemon Squeezy License API compatibility on your Cloudflare Workers + D1</li>
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Ed25519 offline token signing + Creem, Stripe, Paddle &amp; Afdian adapters</li>
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Unlimited keys, custom domains, and full source control</li>
             </ul>
@@ -470,7 +470,7 @@ export function WebhooksDeployTab({
             <ul className="kd-plan-list">
               <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$299 Single-App:</strong> Lemon Squeezy CSV/API + instance UUID audit, D1 import, Cloudflare Worker + custom domain SSL &amp; live contract verification</li>
               <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$450 Multi-Product:</strong> Missing-UUID export or +1 grace-seat re-activation plan, PayPal subscriber rebind kit &amp; verified webhooks for up to 2 MoRs (Creem, Stripe, Paddle, or Afdian)</li>
-              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> Delivered in 48 hours inside your Cloudflare account with rollback runbook — zero downtime for keys with preserved instance UUIDs</li>
+              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> Delivered in 48 hours inside your Cloudflare account with rollback runbook — preserve instance UUIDs and verify client behavior, entitlements and rollback in staging before cutover; uninterrupted production operation is not guaranteed</li>
             </ul>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <button

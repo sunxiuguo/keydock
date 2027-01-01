@@ -211,6 +211,51 @@ describe('Cloudflare Worker HTTP Router & Real SQLite D1 Adapter', () => {
     const valBody = (await valRes.json()) as { valid: boolean };
     expect(valBody.valid).toBe(true);
 
+    // Unknown and another license's real instance ID must not expose foreign
+    // metadata or consume a seat, and must return the documented 404 error.
+    const secondLicense = await new KeyDockLicenseEngine(new D1LicenseStore(d1)).issueLicense({
+      key: 'FOREIGN-SYNTHETIC-KEY', customerEmail: 'foreign@example.invalid',
+      productName: 'Synthetic second product', variantName: 'Synthetic variant',
+      customerName: 'Synthetic second customer', activationLimit: 2,
+    });
+    const foreignKey = secondLicense.key;
+    expect(foreignKey).not.toBe(licenseKey);
+    const foreignActivation = await handleKeyDockRequest(new Request('https://licenses.example.com/v1/licenses/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ license_key: foreignKey, instance_name: 'Foreign-device' }),
+    }), env);
+    expect(foreignActivation.status).toBe(200);
+    const foreign = await foreignActivation.json() as { instance: { id: string } };
+    for (const instanceId of ['unknown-instance-id', foreign.instance.id]) {
+      for (const action of ['validate', 'deactivate'] as const) {
+        const missingInstance = await handleKeyDockRequest(
+          new Request(`https://licenses.example.com/v1/licenses/${action}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ license_key: licenseKey, instance_id: instanceId }),
+          }),
+          env,
+        );
+        expect(missingInstance.status).toBe(404);
+        const missingBody = await missingInstance.json();
+        expect(missingBody).toMatchObject({
+          [action === 'validate' ? 'valid' : 'deactivated']: false,
+          error: 'instance_id not found.',
+        });
+        expect(JSON.stringify(missingBody)).not.toContain('foreign@example.invalid');
+        expect(JSON.stringify(missingBody)).not.toContain(foreignKey);
+        expect(JSON.stringify(missingBody)).not.toContain(foreign.instance.id);
+      }
+    }
+    for (const [key, instanceId] of [[licenseKey, actBody.instance.id], [foreignKey, foreign.instance.id]]) {
+      const retained = await handleKeyDockRequest(new Request('https://licenses.example.com/v1/licenses/validate', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ license_key: key, instance_id: instanceId }),
+      }), env);
+      expect(retained.status).toBe(200);
+      expect(await retained.json()).toMatchObject({ valid: true, license_key: { activation_usage: 1 }, instance: { id: instanceId } });
+    }
+
     // 6. Deactivate via form-urlencoded
     const deactRes = await handleKeyDockRequest(
       new Request('https://licenses.example.com/v1/licenses/deactivate', {

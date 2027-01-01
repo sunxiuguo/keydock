@@ -75,7 +75,7 @@ function formatPaymentMethod(method: string): string {
 
 function renderBucketBadge(item: AuditedLicense) {
   if (item.bucket === 'active_seamless') {
-    return <span className="kd-badge ok">Seamless Drop-in</span>;
+    return <span className="kd-badge ok">Stage for Cutover</span>;
   }
   if (item.bucket === 'instances_missing_uuid') {
     return (
@@ -243,12 +243,12 @@ export function AuditTab({
       <section className="kd-kpi-grid" aria-label="Migration audit key metrics">
         <div className="kd-kpi-cell">
           <div className="kd-kpi-label">
-            <span>Seamless Drop-in Rate</span>
+            <span>Candidate Base-URL Migration Rate</span>
             <span className="kd-badge ok tabular">{summary.activeMigratableCount} active</span>
           </div>
           <div className="kd-kpi-value ok tabular">{summary.seamlessRatePct.toFixed(1)}%</div>
           <div className="kd-kpi-meta tabular">
-            {summary.seamlessCount.toLocaleString()} / {summary.activeMigratableCount.toLocaleString()} active keys need Base URL swap only
+            {summary.seamlessCount.toLocaleString()} / {summary.activeMigratableCount.toLocaleString()} active keys pass these export checks; verify cutover in staging
           </div>
         </div>
 
@@ -294,7 +294,7 @@ export function AuditTab({
               type="button"
               className="kd-health-seg seamless"
               style={{ width: `${pctSeamless}%` }}
-              title={`Seamless drop-in: ${summary.seamlessCount}`}
+              title={`Staging candidates: ${summary.seamlessCount}`}
               onClick={() => setBucketFilter('active_seamless')}
             />
           )}
@@ -339,7 +339,7 @@ export function AuditTab({
           <div className="kd-legend-items tabular">
             <button type="button" className="kd-legend-item" onClick={() => setBucketFilter('active_seamless')}>
               <span className="kd-swatch" style={{ background: 'var(--ok)' }} />
-              Seamless ({summary.seamlessCount})
+              Staging candidates ({summary.seamlessCount})
             </button>
             {summary.missingInstanceUuidCount > 0 && (
               <button type="button" className="kd-legend-item" onClick={() => setBucketFilter('instances_missing_uuid')}>
@@ -409,7 +409,7 @@ export function AuditTab({
             {(
               [
                 ['all', `All (${summary.totalKeys})`],
-                ['active_seamless', `Seamless (${summary.seamlessCount})`],
+                ['active_seamless', `Staging candidates (${summary.seamlessCount})`],
                 ...(summary.missingInstanceUuidCount > 0
                   ? ([['instances_missing_uuid', `Missing UUID (${summary.missingInstanceUuidCount})`]] as [FilterMode, string][])
                   : []),
@@ -583,7 +583,7 @@ export function AuditTab({
               </span>
             </div>
             <p className="kd-subtitle" style={{ marginTop: 4 }}>
-              Self-host KeyDock free forever (MIT), or hand off your Lemon Squeezy → Cloudflare Workers + D1 cutover before the March 31, 2027 shutdown — zero downtime for keys with exported instance UUIDs (keys missing UUIDs need a pre-cutover <code>/v1/license-key-instances</code> export or re-activation via a +1 grace seat).
+              Self-host KeyDock free forever (MIT), or hand off your Lemon Squeezy → Cloudflare Workers + D1 cutover before the March 31, 2027 shutdown — Preserve authentic instance UUIDs, verify client and entitlement states in staging, and prepare rollback before cutover. Missing UUIDs need a pre-cutover <code>/v1/license-key-instances</code> export or planned re-activation; uninterrupted production operation is not guaranteed.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>

@@ -73,14 +73,14 @@ describe('KeyDockLicenseEngine — Drop-in Lemon Squeezy License API', () => {
     expect(valOk.body.valid).toBe(true);
     expect(valOk.body.instance?.id).toBe(inst1Id);
 
-    // P1 #5: Validate with bogus instance_id returns HTTP 400 + valid: false
+    // P1 #5: Validate with bogus instance_id returns HTTP 404 + valid: false
     const valBadInst = await engine.validate({
       license_key: issued.key,
       instance_id: 'non-existent-inst',
     });
-    expect(valBadInst.status).toBe(400);
+    expect(valBadInst.status).toBe(404);
     expect(valBadInst.body.valid).toBe(false);
-    expect(valBadInst.body.error).toContain('Instance not found');
+    expect(valBadInst.body.error).toBe('instance_id not found.');
 
     // P1 #5: Deactivate non-existent instance returns HTTP 404
     const deactMissingInst = await engine.deactivate({
@@ -89,6 +89,7 @@ describe('KeyDockLicenseEngine — Drop-in Lemon Squeezy License API', () => {
     });
     expect(deactMissingInst.status).toBe(404);
     expect(deactMissingInst.body.deactivated).toBe(false);
+    expect(deactMissingInst.body.error).toBe('instance_id not found.');
 
     // 3. Activate seat 2 (hits limit)
     const act2 = await engine.activate({

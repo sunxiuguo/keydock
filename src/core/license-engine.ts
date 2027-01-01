@@ -94,7 +94,7 @@ export class KeyDockLicenseEngine {
   }
 
   /**
-   * 100% Drop-in replacement for POST https://api.lemonsqueezy.com/v1/licenses/activate
+   * Compatibility handler for POST https://api.lemonsqueezy.com/v1/licenses/activate
    * Contract status codes:
    * - 422: missing required field (license_key / instance_name)
    * - 404: license key not found
@@ -186,11 +186,11 @@ export class KeyDockLicenseEngine {
   }
 
   /**
-   * 100% Drop-in replacement for POST https://api.lemonsqueezy.com/v1/licenses/validate
+   * Compatibility handler for POST https://api.lemonsqueezy.com/v1/licenses/validate
    * Contract status codes:
    * - 422: missing license_key
-   * - 404: license key not found
-   * - 400: license disabled / expired / invalid instance_id
+   * - 404: license key or instance not found
+   * - 400: license disabled / expired
    * - 200: valid
    */
   async validate(input: {
@@ -252,10 +252,10 @@ export class KeyDockLicenseEngine {
       const found = record.instances.find((i) => i.id === instanceId);
       if (!found) {
         return {
-          status: 400,
+          status: 404,
           body: {
             valid: false,
-            error: 'Instance not found for this license key.',
+            error: 'instance_id not found.',
             license_key: toLicenseView(record),
             instance: null,
             meta: record.meta,
@@ -278,7 +278,7 @@ export class KeyDockLicenseEngine {
   }
 
   /**
-   * 100% Drop-in replacement for POST https://api.lemonsqueezy.com/v1/licenses/deactivate
+   * Compatibility handler for POST https://api.lemonsqueezy.com/v1/licenses/deactivate
    * Contract status codes:
    * - 422: missing required field (license_key / instance_id)
    * - 404: license key or instance not found
@@ -316,7 +316,7 @@ export class KeyDockLicenseEngine {
         status: 404,
         body: {
           deactivated: false,
-          error: 'Instance not found.',
+          error: 'instance_id not found.',
           license_key: result.license ? toLicenseView(result.license) : undefined,
           meta: result.license?.meta,
         },

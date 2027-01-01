@@ -193,7 +193,7 @@ export function SandboxTab({
         <div>
           <h1 className="kd-h1">Drop-in Lemon Squeezy API Sandbox</h1>
           <p className="kd-subtitle">
-            Execute live <code>/v1/licenses/activate</code>, <code>/validate</code>, and <code>/deactivate</code> calls against the migrated store — zero client code rewrite, swap Base URL only.
+            Exercise local API-style <code>/v1/licenses/activate</code>, <code>/validate</code>, and <code>/deactivate</code> responses against the imported sample store. Verify real client response handling before switching its base URL.
           </p>
         </div>
 
@@ -364,7 +364,7 @@ export function SandboxTab({
               </div>
             )}
 
-            {/* Exact Lemon Squeezy Contract Response Well */}
+            {/* Lemon Squeezy-style Response Well */}
             {exchange && (
               <div className="kd-code-box">
                 <div className="kd-code-head tabular">
@@ -399,8 +399,8 @@ export function SandboxTab({
         {/* Right: 1-Line Base URL Drop-in Snippets */}
         <section className="kd-panel">
           <div className="kd-panel-head">
-            <h2 className="kd-h2">Zero-Rewrite Client Cutover</h2>
-            <span className="kd-badge ok">100% LS JSON Contract</span>
+            <h2 className="kd-h2">Base-URL Cutover Example</h2>
+            <span className="kd-badge ok">LS-style JSON response</span>
           </div>
 
           <div className="kd-panel-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
