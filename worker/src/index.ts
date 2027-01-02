@@ -268,14 +268,16 @@ export async function handleKeyDockRequest(request: Request, env: WorkerEnv): Pr
       );
     }
 
-    const { imported, batches } = await store.bulkImportLicenses(payload.licenses);
+    const { imported, batches, skippedProtected } = await store.bulkImportLicenses(payload.licenses);
     const offset = typeof payload.offset === 'number' && payload.offset >= 0 ? payload.offset : 0;
-    const nextOffset = offset + imported;
+    const nextOffset = offset + payload.licenses.length;
     const total = typeof payload.total === 'number' && payload.total >= 0 ? payload.total : nextOffset;
     return jsonResponse(
       {
         ok: true,
         imported,
+        skipped_protected: skippedProtected,
+        ...(skippedProtected > 0 ? { protected_note: 'Verified-payment or legacy-unknown rows were not modified. Reconcile the source payment history and snapshot protection before any manual update.' } : {}),
         batches,
         batch_size: D1_IMPORT_BATCH_SIZE,
         max_chunk_size: MAX_ADMIN_IMPORT_CHUNK_SIZE,

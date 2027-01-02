@@ -38,6 +38,7 @@ type FilterMode =
   | 'instances_missing_uuid'
   | 'activation_limit_reached'
   | 'paypal_rebind_risk'
+  | 'billing_metadata_unknown'
   | 'expired_or_disabled';
 
 const PAGE_SIZE = 25;
@@ -75,7 +76,7 @@ function formatPaymentMethod(method: string): string {
 
 function renderBucketBadge(item: AuditedLicense) {
   if (item.bucket === 'active_seamless') {
-    return <span className="kd-badge ok">Stage for Cutover</span>;
+    return <span className="kd-badge ok">No Listed Flags</span>;
   }
   if (item.bucket === 'instances_missing_uuid') {
     return (
@@ -92,6 +93,9 @@ function renderBucketBadge(item: AuditedLicense) {
         PayPal Rebind Risk
       </span>
     );
+  }
+  if (item.bucket === 'billing_metadata_unknown') {
+    return <span className="kd-badge warn"><AlertTriangle size={12} />Billing Review</span>;
   }
   if (item.bucket === 'activation_limit_reached') {
     return (
@@ -133,6 +137,8 @@ export function AuditTab({
         if (!item.risks.includes('instances_missing_uuid')) return false;
       } else if (filter === 'paypal_rebind_risk') {
         if (!item.risks.includes('paypal_rebind_risk')) return false;
+      } else if (filter === 'billing_metadata_unknown') {
+        if (!item.risks.includes('billing_metadata_unknown') || item.bucket === 'expired_or_disabled') return false;
       } else if (filter !== 'all' && item.bucket !== filter) {
         return false;
       }
@@ -202,6 +208,8 @@ export function AuditTab({
   const pctMissingUuid = (missingUuidOnlyCount / totalForBar) * 100;
   const pctLimit = (limitOnlyCount / totalForBar) * 100;
   const pctPaypal = (paypalBucketCount / totalForBar) * 100;
+  const unknownBillingOnlyCount = items.filter((i) => i.bucket === 'billing_metadata_unknown').length;
+  const pctUnknownBilling = (unknownBillingOnlyCount / totalForBar) * 100;
   const pctArchived = (summary.expiredOrDisabledCount / totalForBar) * 100;
 
   const setBucketFilter = (next: FilterMode) => {
@@ -243,12 +251,12 @@ export function AuditTab({
       <section className="kd-kpi-grid" aria-label="Migration audit key metrics">
         <div className="kd-kpi-cell">
           <div className="kd-kpi-label">
-            <span>Candidate Base-URL Migration Rate</span>
+            <span>No Listed Flags Rate</span>
             <span className="kd-badge ok tabular">{summary.activeMigratableCount} active</span>
           </div>
           <div className="kd-kpi-value ok tabular">{summary.seamlessRatePct.toFixed(1)}%</div>
           <div className="kd-kpi-meta tabular">
-            {summary.seamlessCount.toLocaleString()} / {summary.activeMigratableCount.toLocaleString()} active keys pass these export checks; verify cutover in staging
+            {summary.seamlessCount.toLocaleString()} / {summary.activeMigratableCount.toLocaleString()} active keys have no listed seat/billing flags; verify cutover in staging
           </div>
         </div>
 
@@ -294,7 +302,7 @@ export function AuditTab({
               type="button"
               className="kd-health-seg seamless"
               style={{ width: `${pctSeamless}%` }}
-              title={`Staging candidates: ${summary.seamlessCount}`}
+              title={`No listed seat/billing flags: ${summary.seamlessCount}`}
               onClick={() => setBucketFilter('active_seamless')}
             />
           )}
@@ -325,6 +333,15 @@ export function AuditTab({
               onClick={() => setBucketFilter('paypal_rebind_risk')}
             />
           )}
+          {pctUnknownBilling > 0 && (
+            <button
+              type="button"
+              className="kd-health-seg"
+              style={{ width: `${pctUnknownBilling}%`, background: 'var(--ink-muted)' }}
+              title={`Billing evidence unknown: ${unknownBillingOnlyCount}`}
+              onClick={() => setBucketFilter('billing_metadata_unknown')}
+            />
+          )}
           {pctArchived > 0 && (
             <button
               type="button"
@@ -339,7 +356,7 @@ export function AuditTab({
           <div className="kd-legend-items tabular">
             <button type="button" className="kd-legend-item" onClick={() => setBucketFilter('active_seamless')}>
               <span className="kd-swatch" style={{ background: 'var(--ok)' }} />
-              Staging candidates ({summary.seamlessCount})
+              No Listed Flags ({summary.seamlessCount})
             </button>
             {summary.missingInstanceUuidCount > 0 && (
               <button type="button" className="kd-legend-item" onClick={() => setBucketFilter('instances_missing_uuid')}>
@@ -355,6 +372,12 @@ export function AuditTab({
               <span className="kd-swatch" style={{ background: 'var(--danger)' }} />
               PayPal Rebind ({summary.paypalRebindRiskCount})
             </button>
+            {summary.billingMetadataUnknownCount > 0 && (
+              <button type="button" className="kd-legend-item" onClick={() => setBucketFilter('billing_metadata_unknown')}>
+                <span className="kd-swatch" style={{ background: 'var(--ink-muted)' }} />
+                Billing Review ({summary.billingMetadataUnknownCount})
+              </button>
+            )}
             <button type="button" className="kd-legend-item" onClick={() => setBucketFilter('expired_or_disabled')}>
               <span className="kd-swatch" style={{ background: 'var(--border-strong)' }} />
               Expired / Disabled ({summary.expiredOrDisabledCount})
@@ -409,12 +432,15 @@ export function AuditTab({
             {(
               [
                 ['all', `All (${summary.totalKeys})`],
-                ['active_seamless', `Staging candidates (${summary.seamlessCount})`],
+                ['active_seamless', `No flags (${summary.seamlessCount})`],
                 ...(summary.missingInstanceUuidCount > 0
                   ? ([['instances_missing_uuid', `Missing UUID (${summary.missingInstanceUuidCount})`]] as [FilterMode, string][])
                   : []),
                 ['activation_limit_reached', `Limit Reached (${summary.activationLimitReachedCount})`],
                 ['paypal_rebind_risk', `PayPal Risk (${summary.paypalRebindRiskCount})`],
+                ...(summary.billingMetadataUnknownCount > 0
+                  ? ([['billing_metadata_unknown', `Billing Review (${summary.billingMetadataUnknownCount})`]] as [FilterMode, string][])
+                  : []),
                 ['expired_or_disabled', `Archived (${summary.expiredOrDisabledCount})`],
               ] as [FilterMode, string][]
             ).map(([key, label]) => (
@@ -509,11 +535,11 @@ export function AuditTab({
                       </td>
                       <td>
                         <div style={{ fontWeight: 500 }}>
-                          {r.billing_type === 'subscription' ? 'Subscription' : 'One-Time'} ·{' '}
+                          {r.billing_type === 'subscription' ? 'Subscription' : r.billing_type === 'one_time' ? 'One-Time' : 'Billing Type Unknown'} ·{' '}
                           {formatPaymentMethod(r.payment_method)}
                         </div>
                         <div className="kd-customer-sub tabular">
-                          {r.expires_at ? `Renews/Exp ${r.expires_at.slice(0, 10)}` : 'Perpetual'}
+                          {r.expires_at ? `Expires ${r.expires_at.slice(0, 10)}` : 'No expiration recorded'}
                         </div>
                       </td>
                       <td>

@@ -58,7 +58,7 @@ export interface LicenseRecord {
   external_order_id?: string | null;
   external_subscription_id?: string | null;
   payment_method: PaymentMethod;
-  billing_type: BillingType;
+  billing_type: BillingType | 'unknown';
   disabled_reason?: string | null;
   order_status?: OrderLifecycleStatus;
   revoked_by_refund_at?: string | null;
@@ -248,12 +248,14 @@ export type AuditBucket =
   | 'instances_missing_uuid'
   | 'activation_limit_reached'
   | 'paypal_rebind_risk'
+  | 'billing_metadata_unknown'
   | 'expired_or_disabled';
 
 export type AuditRiskFlag =
   | 'instances_missing_uuid'
   | 'activation_limit_reached'
   | 'paypal_rebind_risk'
+  | 'billing_metadata_unknown'
   | 'expired'
   | 'disabled';
 
@@ -272,6 +274,7 @@ export interface MigrationAuditSummary {
   missingInstanceUuidCount: number;
   activationLimitReachedCount: number;
   paypalRebindRiskCount: number;
+  billingMetadataUnknownCount: number;
   expiredOrDisabledCount: number;
   totalActiveInstances: number;
   keygenAnnualSavingsUsd: number;
@@ -295,6 +298,7 @@ export interface KeyDockSeedDocument {
     active_migratable: number;
     missing_instance_uuid: number;
     paypal_rebind_risk: number;
+    billing_metadata_unknown: number;
     activation_limit_reached: number;
   };
   licenses: LicenseRecord[];

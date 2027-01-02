@@ -1,3 +1,4 @@
+import { importLifecycle, normalizeImportLifecycle, isManagedPaymentLog } from './import-lifecycle.ts';
 import type {
   LicenseInstanceRecord,
   LicenseRecord,
@@ -43,9 +44,16 @@ export interface RevokeLicenseOptions {
   orderStatus?: Exclude<OrderLifecycleStatus, 'paid'>;
 }
 
-export interface UpdateLicenseOptions {
+export interface CreateLicenseOptions {
+  /** Internal verified-payment path only; never sourced from an imported record. */
+  verifiedPayment?: boolean;
+}
+
+export interface UpdateLicenseOptions extends CreateLicenseOptions {
   /** Only explicit admin override paths may modify a license already in terminal 'refunded' state. */
   allowOverwriteRefunded?: boolean;
+  /** Internal createLicense collision enrichment: no ordinary/manual duplicate may alter a protected row. */
+  onlyUnprotectedDuplicate?: boolean;
 }
 
 export interface KeyDockStore {
@@ -56,9 +64,9 @@ export interface KeyDockStore {
     subscriptionId?: string | null;
   }): Promise<LicenseRecord | null>;
   listLicenses(): Promise<LicenseRecord[]>;
-  createLicense(record: CreateLicenseInput): Promise<LicenseRecord>;
+  createLicense(record: CreateLicenseInput, options?: CreateLicenseOptions): Promise<LicenseRecord>;
   updateLicense(record: LicenseRecord, options?: UpdateLicenseOptions): Promise<LicenseRecord>;
-  bulkImportLicenses(records: LicenseRecord[]): Promise<{ imported: number; batches: number }>;
+  bulkImportLicenses(records: LicenseRecord[]): Promise<{ imported: number; batches: number; skippedProtected: number }>;
   tryActivateInstance(params: {
     key: string;
     instanceName: string;
@@ -123,6 +131,8 @@ function cloneRecord(rec: LicenseRecord): LicenseRecord {
  */
 export class InMemoryLicenseStore implements KeyDockStore {
   private readonly licenses = new Map<string, LicenseRecord>();
+  // This store is an in-memory sandbox. Keep provenance separate from untrusted record fields.
+  private readonly paymentManagedKeys = new Set<string>();
   private readonly webhookLogs = new Map<string, WebhookEventLog>();
   private readonly activeClaims = new Map<string, string>();
   private readonly refundedRefs = new Map<string, string>();
@@ -209,11 +219,16 @@ export class InMemoryLicenseStore implements KeyDockStore {
     return null;
   }
 
+  private isSnapshotProtected(mapKey: string): boolean {
+    return this.paymentManagedKeys.has(mapKey) || [...this.webhookLogs.values()].some(log =>
+      log.licenseKey !== null && normalizeLicenseKey(log.licenseKey) === mapKey && isManagedPaymentLog(log));
+  }
+
   async listLicenses(): Promise<LicenseRecord[]> {
     return Array.from(this.licenses.values()).map(cloneRecord);
   }
 
-  async createLicense(record: CreateLicenseInput): Promise<LicenseRecord> {
+  async createLicense(record: CreateLicenseInput, options?: CreateLicenseOptions): Promise<LicenseRecord> {
     const trimmedKey = record.key.trim();
     const mapKey = normalizeLicenseKey(trimmedKey);
     const nsOrder = namespaceExternalRef(record.provider, record.external_order_id);
@@ -229,7 +244,8 @@ export class InMemoryLicenseStore implements KeyDockStore {
       if (nsOrder) {
         for (const existing of this.licenses.values()) {
           if (existing.external_order_id === nsOrder) {
-            if (existing.order_status === 'refunded' || existing.revoked_by_refund_at) {
+            if (existing.order_status === 'refunded' || existing.revoked_by_refund_at ||
+                (!options?.verifiedPayment && this.isSnapshotProtected(normalizeLicenseKey(existing.key)))) {
               return cloneRecord(existing);
             }
             const merged: LicenseRecord = cloneRecord({
@@ -238,7 +254,9 @@ export class InMemoryLicenseStore implements KeyDockStore {
               external_subscription_id: nsSub ?? existing.external_subscription_id ?? null,
               billing_type: nsSub ? 'subscription' : existing.billing_type,
             });
-            this.licenses.set(normalizeLicenseKey(existing.key), merged);
+            const existingKey = normalizeLicenseKey(existing.key);
+            this.licenses.set(existingKey, merged);
+            if (options?.verifiedPayment) this.paymentManagedKeys.add(existingKey);
             return cloneRecord(merged);
           }
         }
@@ -263,6 +281,7 @@ export class InMemoryLicenseStore implements KeyDockStore {
         revoked_by_refund_at: record.revoked_by_refund_at ?? null,
       });
       this.licenses.set(mapKey, created);
+      if (options?.verifiedPayment) this.paymentManagedKeys.add(mapKey);
       return cloneRecord(created);
     });
   }
@@ -279,7 +298,8 @@ export class InMemoryLicenseStore implements KeyDockStore {
         throw new Error(`License not found for update: ${trimmedKey}`);
       }
       // Non-admin payment updates MUST NEVER overwrite terminal 'refunded' state
-      if (!options?.allowOverwriteRefunded && existing.order_status === 'refunded') {
+      if ((!options?.allowOverwriteRefunded && existing.order_status === 'refunded') ||
+          (options?.onlyUnprotectedDuplicate && this.isSnapshotProtected(mapKey))) {
         return cloneRecord(existing);
       }
       const updated: LicenseRecord = cloneRecord({
@@ -295,16 +315,23 @@ export class InMemoryLicenseStore implements KeyDockStore {
         ),
       });
       this.licenses.set(mapKey, updated);
+      if (options?.verifiedPayment) this.paymentManagedKeys.add(mapKey);
       return cloneRecord(updated);
     });
   }
 
-  async bulkImportLicenses(records: LicenseRecord[]): Promise<{ imported: number; batches: number }> {
+  async bulkImportLicenses(records: LicenseRecord[]): Promise<{ imported: number; batches: number; skippedProtected: number }> {
     let imported = 0;
-    for (const rec of records) {
+    let skippedProtected = 0;
+    for (const input of records) {
+      const rec = normalizeImportLifecycle(input);
       const trimmedKey = rec.key.trim();
       const mapKey = normalizeLicenseKey(trimmedKey);
       await this.withKeyLock(mapKey, () => {
+        if (this.isSnapshotProtected(mapKey)) {
+          skippedProtected += 1;
+          return;
+        }
         const existing = this.licenses.get(mapKey);
         const id = existing ? existing.id : ++this.seqId;
         if (!existing && rec.id > this.seqId) {
@@ -325,36 +352,34 @@ export class InMemoryLicenseStore implements KeyDockStore {
           rec.activation_usage,
           mergedInstances.length,
         );
-        const isRefunded = existing?.order_status === 'refunded';
+        const { preserveExistingOrder, ...lifecycle } = importLifecycle(existing, rec);
         const stored: LicenseRecord = cloneRecord({
           ...rec,
           id,
           key: existing ? existing.key : trimmedKey,
-          status: isRefunded ? 'disabled' : rec.status,
+          ...lifecycle,
+          ...(preserveExistingOrder && existing ? {
+            provider: existing.provider,
+            payment_method: existing.payment_method,
+            billing_type: existing.billing_type,
+            meta: { ...rec.meta, order_id: existing.meta.order_id, order_item_id: existing.meta.order_item_id },
+          } : {}),
           activation_usage: usage,
           instances: mergedInstances,
-          external_order_id:
+          external_order_id: preserveExistingOrder && existing ? existing.external_order_id :
             namespaceExternalRef(rec.provider, rec.external_order_id) ??
             existing?.external_order_id ??
             null,
-          external_subscription_id:
+          external_subscription_id: preserveExistingOrder && existing ? existing.external_subscription_id :
             namespaceExternalRef(rec.provider, rec.external_subscription_id) ??
             existing?.external_subscription_id ??
             null,
-          disabled_reason: isRefunded
-            ? (existing?.disabled_reason ?? rec.disabled_reason ?? null)
-            : (rec.disabled_reason ?? null),
-          order_status: isRefunded
-            ? 'refunded'
-            : rec.order_status ?? (rec.revoked_by_refund_at ? 'refunded' : 'paid'),
-          revoked_by_refund_at:
-            existing?.revoked_by_refund_at ?? rec.revoked_by_refund_at ?? null,
         });
         this.licenses.set(mapKey, stored);
+        imported += 1;
       });
-      imported += 1;
     }
-    return { imported, batches: Math.ceil(records.length / 50) };
+    return { imported, batches: Math.ceil(records.length / 50), skippedProtected };
   }
 
   async tryActivateInstance(params: {

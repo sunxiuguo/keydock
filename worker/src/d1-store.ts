@@ -1,15 +1,16 @@
+import { importConflictSql, preserveBlockedOrderColumn, normalizeImportLifecycle, noProtectedSnapshotSql } from '../../src/core/import-lifecycle.ts';
 import {
   namespaceExternalRef,
   WEBHOOK_LOCK_TTL_MS,
   type ActivationAttemptResult,
   type CreateLicenseInput,
+  type CreateLicenseOptions,
   type DeactivationAttemptResult,
   type KeyDockStore,
   type RevokeLicenseOptions,
   type UpdateLicenseOptions,
 } from '../../src/core/store.ts';
 import type {
-  BillingType,
   LicenseInstanceRecord,
   LicenseRecord,
   LicenseStatus,
@@ -117,7 +118,7 @@ function hydrateLicense(row: LicenseRow, instances: InstanceRow[]): LicenseRecor
     external_order_id: row.external_order_id,
     external_subscription_id: row.external_subscription_id,
     payment_method: row.payment_method as PaymentMethod,
-    billing_type: row.billing_type as BillingType,
+    billing_type: row.billing_type as LicenseRecord['billing_type'],
     disabled_reason: row.disabled_reason,
     order_status: (row.order_status as OrderLifecycleStatus) ?? 'paid',
     revoked_by_refund_at: row.revoked_by_refund_at ?? null,
@@ -208,7 +209,7 @@ export class D1LicenseStore implements KeyDockStore {
    * and partial `UNIQUE(external_order_id)` index. On concurrent `external_order_id` collision,
    * reloads the winning record and merges enrichment idempotently without ever issuing a second key.
    */
-  async createLicense(r: CreateLicenseInput): Promise<LicenseRecord> {
+  async createLicense(r: CreateLicenseInput, options?: CreateLicenseOptions): Promise<LicenseRecord> {
     const trimmedKey = r.key.trim();
     const nsOrder = namespaceExternalRef(r.provider, r.external_order_id);
     const nsSub = namespaceExternalRef(r.provider, r.external_subscription_id);
@@ -223,8 +224,8 @@ export class D1LicenseStore implements KeyDockStore {
             store_id, order_id, order_item_id, product_id, product_name,
             variant_id, variant_name, customer_id, customer_name, customer_email,
             provider, external_order_id, external_subscription_id,
-            payment_method, billing_type, disabled_reason, order_status, revoked_by_refund_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            payment_method, billing_type, disabled_reason, order_status, revoked_by_refund_at, snapshot_protection
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           trimmedKey,
@@ -251,6 +252,7 @@ export class D1LicenseStore implements KeyDockStore {
           r.disabled_reason ?? null,
           r.order_status ?? 'paid',
           r.revoked_by_refund_at ?? null,
+          options?.verifiedPayment ? 1 : 0,
         )
         .run();
     } catch (err) {
@@ -269,7 +271,7 @@ export class D1LicenseStore implements KeyDockStore {
             expires_at: r.expires_at ?? existingByOrder.expires_at,
             external_subscription_id: nsSub ?? existingByOrder.external_subscription_id ?? null,
             billing_type: nsSub ? 'subscription' : existingByOrder.billing_type,
-          });
+          }, { ...options, onlyUnprotectedDuplicate: !options?.verifiedPayment });
         }
       }
       throw err;
@@ -317,6 +319,9 @@ export class D1LicenseStore implements KeyDockStore {
     const refundGuard = options?.allowOverwriteRefunded
       ? ''
       : " AND COALESCE(order_status, '') != 'refunded'";
+    const duplicateGuard = options?.onlyUnprotectedDuplicate
+      ? ` AND ${noProtectedSnapshotSql('licenses.key')}`
+      : '';
 
     await this.db
       .prepare(
@@ -335,8 +340,9 @@ export class D1LicenseStore implements KeyDockStore {
              billing_type = ?,
              disabled_reason = ?,
              order_status = ?,
-             revoked_by_refund_at = ?
-         WHERE id = ?${refundGuard}`,
+             revoked_by_refund_at = ?,
+             snapshot_protection = CASE WHEN ? = 1 THEN 1 ELSE snapshot_protection END
+         WHERE id = ?${refundGuard}${duplicateGuard}`,
       )
       .bind(
         r.status,
@@ -354,6 +360,7 @@ export class D1LicenseStore implements KeyDockStore {
         r.disabled_reason ?? null,
         r.order_status ?? 'paid',
         r.revoked_by_refund_at ?? null,
+        options?.verifiedPayment ? 1 : 0,
         r.id,
       )
       .run();
@@ -368,29 +375,33 @@ export class D1LicenseStore implements KeyDockStore {
   /**
    * Batches bulk imports in chunks of <= 50 licenses via `DB.batch()` using
    * `ON CONFLICT(key) DO UPDATE` (never `INSERT OR REPLACE`) to stay safely under
-   * Cloudflare Workers subrequest limits, preserve terminal refunded states, and
+   * Cloudflare Workers subrequest limits, preserve locally blocked lifecycle states, and
    * backfill partial/missing instance UUIDs without inflating usage or hitting limit aborts.
    */
   async bulkImportLicenses(
     records: LicenseRecord[],
-  ): Promise<{ imported: number; batches: number }> {
+  ): Promise<{ imported: number; batches: number; skippedProtected: number }> {
     if (records.length === 0) {
-      return { imported: 0, batches: 0 };
+      return { imported: 0, batches: 0, skippedProtected: 0 };
     }
 
     let imported = 0;
     let batches = 0;
+    let skippedProtected = 0;
 
     for (let offset = 0; offset < records.length; offset += D1_IMPORT_BATCH_SIZE) {
       const chunk = records.slice(offset, offset + D1_IMPORT_BATCH_SIZE);
       const statements: D1PreparedStatement[] = [];
+      const recordStatementOffsets: number[] = [];
 
-      for (const r of chunk) {
+      for (const input of chunk) {
+        const r = normalizeImportLifecycle(input);
         const trimmedKey = r.key.trim();
         const nsOrder = namespaceExternalRef(r.provider, r.external_order_id);
         const nsSub = namespaceExternalRef(r.provider, r.external_subscription_id);
         const effectiveUsage = Math.max(r.activation_usage, r.instances.length);
 
+        recordStatementOffsets.push(statements.length);
         statements.push(
           this.db
             .prepare(
@@ -399,16 +410,17 @@ export class D1LicenseStore implements KeyDockStore {
                 store_id, order_id, order_item_id, product_id, product_name,
                 variant_id, variant_name, customer_id, customer_name, customer_email,
                 provider, external_order_id, external_subscription_id,
-                payment_method, billing_type, disabled_reason, order_status, revoked_by_refund_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                payment_method, billing_type, disabled_reason, order_status, revoked_by_refund_at, snapshot_protection
+              ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0
+              WHERE ${noProtectedSnapshotSql('?')}
               ON CONFLICT(key) DO UPDATE SET
-                status = CASE WHEN licenses.order_status = 'refunded' THEN 'disabled' ELSE excluded.status END,
+                status = ${importConflictSql.status},
                 activation_limit = excluded.activation_limit,
                 activation_usage = MAX(licenses.activation_usage, excluded.activation_usage),
                 expires_at = excluded.expires_at,
                 store_id = excluded.store_id,
-                order_id = excluded.order_id,
-                order_item_id = excluded.order_item_id,
+                order_id = ${preserveBlockedOrderColumn('order_id')},
+                order_item_id = ${preserveBlockedOrderColumn('order_item_id')},
                 product_id = excluded.product_id,
                 product_name = excluded.product_name,
                 variant_id = excluded.variant_id,
@@ -416,12 +428,12 @@ export class D1LicenseStore implements KeyDockStore {
                 customer_id = excluded.customer_id,
                 customer_name = excluded.customer_name,
                 customer_email = excluded.customer_email,
-                external_order_id = COALESCE(excluded.external_order_id, licenses.external_order_id),
-                external_subscription_id = COALESCE(excluded.external_subscription_id, licenses.external_subscription_id),
-                payment_method = excluded.payment_method,
-                billing_type = excluded.billing_type,
-                disabled_reason = CASE WHEN licenses.order_status = 'refunded' THEN licenses.disabled_reason ELSE excluded.disabled_reason END,
-                order_status = CASE WHEN licenses.order_status = 'refunded' THEN 'refunded' ELSE excluded.order_status END,
+                external_order_id = ${importConflictSql.externalOrder},
+                external_subscription_id = ${importConflictSql.externalSubscription},
+                payment_method = ${preserveBlockedOrderColumn('payment_method')},
+                billing_type = ${preserveBlockedOrderColumn('billing_type')},
+                disabled_reason = ${importConflictSql.disabledReason},
+                order_status = ${importConflictSql.orderStatus},
                 revoked_by_refund_at = COALESCE(licenses.revoked_by_refund_at, excluded.revoked_by_refund_at)`,
             )
             .bind(
@@ -449,6 +461,8 @@ export class D1LicenseStore implements KeyDockStore {
               r.disabled_reason ?? null,
               r.order_status ?? 'paid',
               r.revoked_by_refund_at ?? null,
+              trimmedKey,
+              trimmedKey,
             ),
         );
 
@@ -461,6 +475,7 @@ export class D1LicenseStore implements KeyDockStore {
                 `UPDATE licenses
                  SET activation_usage = activation_usage - 1
                  WHERE key = ? COLLATE NOCASE
+                   AND ${noProtectedSnapshotSql('licenses.key')}
                    AND activation_usage > (SELECT COUNT(*) FROM license_instances WHERE license_key_id = licenses.id)
                    AND (activation_limit IS NULL OR activation_limit <= 0 OR activation_usage - 1 < activation_limit)
                    AND NOT EXISTS (SELECT 1 FROM license_instances WHERE id = ?)`,
@@ -474,6 +489,7 @@ export class D1LicenseStore implements KeyDockStore {
                  SELECT ?, id, key, ?, ?
                  FROM licenses
                  WHERE key = ? COLLATE NOCASE
+                   AND ${noProtectedSnapshotSql('licenses.key')}
                    AND NOT EXISTS (SELECT 1 FROM license_instances WHERE id = ?)
                    AND (activation_limit IS NULL OR activation_limit <= 0 OR activation_usage < activation_limit)`,
               )
@@ -482,12 +498,18 @@ export class D1LicenseStore implements KeyDockStore {
         }
       }
 
-      await this.db.batch(statements);
-      imported += chunk.length;
+      const result = await this.db.batch(statements);
+      for (const index of recordStatementOffsets) {
+        const changes = result[index]?.meta?.changes;
+        if (changes === 0) skippedProtected += 1;
+        else if (typeof changes === 'number' && Number.isInteger(changes) && changes > 0) imported += 1;
+        else throw new Error('Import receipt unavailable; verify database state before re-running the batch.');
+
+      }
       batches += 1;
     }
 
-    return { imported, batches };
+    return { imported, batches, skippedProtected };
   }
 
   /**

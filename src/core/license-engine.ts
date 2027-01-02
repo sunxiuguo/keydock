@@ -335,6 +335,10 @@ export class KeyDockLicenseEngine {
   }
 
   async issueLicense(input: IssueLicenseInput): Promise<LicenseRecord> {
+    return this.issueLicenseWithProvenance(input, false);
+  }
+
+  private async issueLicenseWithProvenance(input: IssueLicenseInput, verifiedPayment: boolean): Promise<LicenseRecord> {
     const nowIso = this.nowFn().toISOString();
     const provider = input.provider ?? 'manual';
     const explicitKey = input.key?.trim() || null;
@@ -373,7 +377,7 @@ export class KeyDockLicenseEngine {
           disabled_reason: null,
           order_status: 'paid',
           revoked_by_refund_at: null,
-        });
+        }, { verifiedPayment });
       } catch (err) {
         lastError = err;
         const msg = err instanceof Error ? err.message : String(err);
@@ -603,7 +607,7 @@ export class KeyDockLicenseEngine {
             order_status: 'paid',
           };
 
-          const saved = await this.store.updateLicense(updatedRecord);
+          const saved = await this.store.updateLicense(updatedRecord, { verifiedPayment: true });
           if (saved.order_status === 'refunded' || saved.revoked_by_refund_at) {
             const log: WebhookEventLog = {
               provider: event.provider,
@@ -632,7 +636,7 @@ export class KeyDockLicenseEngine {
         }
 
         // Keys for webhook purchases are ALWAYS server-generated (never client-supplied)
-        const created = await this.issueLicense({
+        const created = await this.issueLicenseWithProvenance({
           customerEmail: event.customerEmail,
           customerName: event.customerName,
           productName: event.productName,
@@ -644,7 +648,7 @@ export class KeyDockLicenseEngine {
           externalSubscriptionId: event.externalSubscriptionId,
           paymentMethod: event.paymentMethod,
           billingType: event.billingType,
-        });
+        }, true);
 
         const log: WebhookEventLog = {
           provider: event.provider,

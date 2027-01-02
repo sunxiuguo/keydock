@@ -112,7 +112,7 @@ describe('Lemon Squeezy Export Parser & Migration Auditor', () => {
 
     const report = parseAndAuditLemonSqueezyExport(jsonApi, '2026-12-31T12:00:00Z');
     const liveItem = report.items.find((i) => i.record.key === 'LS-JSONAPI-001')!;
-    expect(liveItem.bucket).toBe('active_seamless');
+    expect(liveItem.bucket).toBe('billing_metadata_unknown');
     expect(liveItem.record.instances).toHaveLength(1);
     expect(liveItem.record.instances[0].id).toBe(authenticUuid);
     expect(liveItem.record.meta.variant_id).toBeNull();
@@ -186,8 +186,78 @@ describe('Lemon Squeezy Export Parser & Migration Auditor', () => {
     expect(paypalItem.risks).toContain('paypal_rebind_risk');
 
     const sql = generateD1MigrationSql(report.items.map((i) => i.record));
-    expect(sql).toContain("CASE WHEN licenses.order_status='refunded' THEN 'disabled' ELSE excluded.status END");
-    expect(sql).toContain("CASE WHEN licenses.order_status='refunded' THEN 'refunded' ELSE excluded.order_status END");
+    expect(sql).toContain("licenses.status = 'disabled' OR licenses.order_status = 'canceled'");
+    expect(sql).toContain("licenses.order_status = 'refunded' OR licenses.revoked_by_refund_at IS NOT NULL");
+    expect(sql).toContain("THEN 'refunded' WHEN");
     expect(sql).toContain('SET activation_usage = activation_usage - 1');
+  });
+});
+
+describe('Lemon Squeezy source billing evidence (public key object schema)', () => {
+  it('keeps manually disabled licenses blocked without inventing a refund or refund timestamp', () => {
+    const payload = { data: [
+      { id: '71', type: 'license-keys', attributes: {
+        store_id: 1, order_id: 11, order_item_id: 21, product_id: 31, user_name: 'Synthetic',
+        user_email: 'fixture@example.test', key: 'MANUAL-HOLD', key_short: 'HOLD', activation_limit: 3,
+        instances_count: 0, disabled: true, status: 'disabled', status_formatted: 'Disabled',
+        created_at: '2026-01-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z', expires_at: null,
+      } },
+    ] };
+    const row = parseAndAuditLemonSqueezyExport(JSON.stringify(payload)).items[0];
+    expect(row.record.status).toBe('disabled');
+    expect(row.record.order_status).toBe('paid');
+    expect(row.record.revoked_by_refund_at).toBeNull();
+    expect(row.record.payment_method).toBe('unknown');
+    expect(row.record.billing_type).toBe('unknown');
+    expect(row.record.external_subscription_id).toBeNull();
+    expect(row.bucket).toBe('expired_or_disabled');
+  });
+
+  it('does not infer billing from finite or absent expiration and never claims a seamless cutover from missing evidence', () => {
+    const report = parseAndAuditLemonSqueezyExport(JSON.stringify({ data: [null, '2027-04-01T00:00:00Z'].map((expires_at, i) => ({
+      id: String(81 + i), type: 'license-keys', attributes: {
+        key: 'UNKNOWN-' + i, order_id: 41 + i, status: 'active', activation_limit: 3, instances_count: 0,
+        disabled: false, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z', expires_at,
+      },
+    })) }));
+    expect(report.summary.seamlessCount).toBe(0);
+    expect(report.items.every(x => x.record.payment_method === 'unknown' && x.record.billing_type === 'unknown' && x.record.external_subscription_id === null)).toBe(true);
+    expect(report.items.every(x => x.risks.includes('billing_metadata_unknown') && x.bucket === ('billing_metadata_unknown'))).toBe(true);
+    expect(report.items.every(x => x.recommendedAction.toLowerCase().includes('verify'))).toBe(true);
+    const seed = generateJsonSeed(report);
+    const replay = parseAndAuditLemonSqueezyExport(JSON.stringify(seed));
+    expect(replay.items.map(x => [x.record.payment_method, x.record.billing_type, x.record.external_subscription_id])).toEqual(report.items.map(x => [x.record.payment_method, x.record.billing_type, x.record.external_subscription_id]));
+  });
+
+  it('accepts explicit billing evidence without synthetic subscription IDs and distinguishes actual refund/cancellation', () => {
+    const csv = 'key,status,disabled,order_status,payment_method,billing_type,subscription_id,revoked_by_refund_at,updated_at,activation_limit\n' +
+      'REFUND,active,false,refunded,card,one_time,,2026-03-01T00:00:00Z,2026-04-01T00:00:00Z,3\n' +
+      'CANCEL,active,false,canceled,paypal,subscription,68,,2026-04-01T00:00:00Z,3\n' +
+      'SUB-MISSING,active,false,,card,subscription,,,,3\n' +
+      'SUB-KNOWN,active,false,,card,subscription,69,,,3\n' +
+      'ONE-TIME,active,false,,card,one_time,,,,3\n' +
+      'REVOKED,revoked,false,,card,one_time,,,,3';
+    const rows = parseAndAuditLemonSqueezyExport(csv).items;
+    expect(rows.map(x => [x.record.status, x.record.order_status, x.record.external_subscription_id])).toEqual([
+      ['disabled','refunded',null], ['disabled','canceled','lemon_squeezy:68'], ['active','paid',null],
+      ['active','paid','lemon_squeezy:69'], ['active','paid',null], ['disabled','paid',null],
+    ]);
+    expect(rows[0].record.revoked_by_refund_at).toBe('2026-03-01T00:00:00.000Z');
+    expect(rows[1].record.revoked_by_refund_at).toBeNull();
+    expect(rows[2].bucket).toBe('billing_metadata_unknown');
+    expect(rows[3].bucket).toBe('active_seamless');
+    expect(rows[4].bucket).toBe('active_seamless');
+  });
+});
+
+describe('Unknown gateway and old synthetic identifiers', () => {
+  it('does not treat a gateway or prior generated placeholder as a real payment/subscription reference', () => {
+    const row = parseAndAuditLemonSqueezyExport(JSON.stringify([{
+      id: 95, key: 'OLD-PLACEHOLDER', status: 'active', payment_gateway: 'stripe', billing_type: 'subscription',
+      external_subscription_id: 'lemon_squeezy:ls_sub_1095', external_order_id: 'lemon_squeezy:ls_ord_1095',
+      activation_limit: 3
+    }])).items[0];
+    expect([row.record.payment_method, row.record.external_subscription_id, row.record.external_order_id]).toEqual(['unknown', null, null]);
+    expect(row.bucket).toBe('billing_metadata_unknown');
   });
 });
