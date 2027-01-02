@@ -266,7 +266,7 @@ export function App() {
                 setBookingState({ plan: KEYDOCK_PLAN_OPTIONS[0], paymentMethod: 'usd-invoice' })
               }
             >
-              Book 48h Migration Sprint ($299–$450)
+              Request migration scope ($299–$450)
             </button>
           </div>
         </div>

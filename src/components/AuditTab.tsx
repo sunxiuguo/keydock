@@ -276,12 +276,12 @@ export function AuditTab({
 
         <div className="kd-kpi-cell">
           <div className="kd-kpi-label">
-            <span>Keygen Annual Savings</span>
+            <span>Hosting Cost Comparison</span>
             <span className="kd-badge accent">MIT Self-Host</span>
           </div>
-          <div className="kd-kpi-value tabular">${summary.keygenAnnualSavingsUsd.toLocaleString()}/yr</div>
+          <div className="kd-kpi-value tabular">MIT</div>
           <div className="kd-kpi-meta tabular">
-            vs Keygen $99/mo (${summary.keygenWithCustomDomainSavingsUsd.toLocaleString()}/yr w/ custom domain)
+            KeyDock software is MIT; Keygen CE also offers free self-hosting. Compare actual operating costs.
           </div>
         </div>
       </section>
@@ -570,20 +570,20 @@ export function AuditTab({
         </div>
       </section>
 
-      {/* Fixed-Price 48h Zero-Downtime Migration Sprint Callout */}
-      <section className="kd-sprint-banner" aria-label="48h Fixed-Price Migration Sprint">
+      {/* Staged migration assessment callout */}
+      <section className="kd-sprint-banner" aria-label="Staged migration assessment and cutover support">
         <div className="kd-sprint-top">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <h2 className="kd-h2">
-                Need a 48h Fixed-Price Setup / Zero-Downtime Migration Sprint? ($299–$450)
+                Staged migration assessment and cutover support ($299–$450)
               </h2>
               <span className="kd-badge accent">
-                <Clock size={12} /> 48h SLA · Fixed Scope
+                <Clock size={12} /> 48h assessment target · scope review
               </span>
             </div>
             <p className="kd-subtitle" style={{ marginTop: 4 }}>
-              Self-host KeyDock free forever (MIT), or hand off your Lemon Squeezy → Cloudflare Workers + D1 cutover before the March 31, 2027 shutdown — Preserve authentic instance UUIDs, verify client and entitlement states in staging, and prepare rollback before cutover. Missing UUIDs need a pre-cutover <code>/v1/license-key-instances</code> export or planned re-activation; uninterrupted production operation is not guaranteed.
+              Self-host KeyDock (MIT), or request a staged assessment before the March 31, 2027 shutdown. Preserve authentic instance UUIDs, verify client and entitlement states in staging, ship the compatible endpoint change early, and prepare rollback before cutover. Missing UUIDs need a pre-cutover <code>/v1/license-key-instances</code> export or planned re-activation; uninterrupted production operation is not guaranteed.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
@@ -593,7 +593,7 @@ export function AuditTab({
               onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[0])}
             >
               <Send size={14} />
-              <span>Book 48h Sprint ($299–$450)</span>
+              <span>Request migration scope ($299–$450)</span>
             </button>
             <button
               type="button"
@@ -601,7 +601,7 @@ export function AuditTab({
               onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[0], 'afdian-cny')}
             >
               <CreditCard size={14} />
-              <span>CNY 爱发电预约 (取单号)</span>
+              <span>CNY 爱发电范围咨询 (取单号)</span>
             </button>
           </div>
         </div>
@@ -610,19 +610,19 @@ export function AuditTab({
           <div className="kd-sprint-item">
             <Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
             <span>
-              <strong>$299 Single-App Cutover:</strong> Full Lemon Squeezy CSV/API + instance UUID audit, D1 schema &amp; seed import, Workers custom domain SSL, and live <code>/activate</code> + <code>/validate</code> smoke test
+              <strong>$299 Single-App Support:</strong> Full Lemon Squeezy CSV/API + instance UUID audit, D1 schema &amp; seed import, proposed Worker custom domain SSL setup and staging <code>/activate</code> + <code>/validate</code> checks
             </span>
           </div>
           <div className="kd-sprint-item">
             <Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
             <span>
-              <strong>$450 Multi-Product &amp; PayPal Sprint:</strong> Multi-product D1 migration, missing-UUID export/re-activation grace-seat policy, PayPal rebind email kit, and verified webhook wiring for up to 2 MoRs (choose from Stripe, Creem, Paddle, or Afdian)
+              <strong>$450 Multi-Product &amp; PayPal Support:</strong> Multi-product D1 migration, missing-UUID export/re-activation grace-seat policy, PayPal rebind email kit, and staged verification of webhook wiring for up to 2 MoRs (choose from Stripe, Creem, Paddle, or Afdian)
             </span>
           </div>
           <div className="kd-sprint-item">
             <Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
             <span>
-              <strong>48h SLA &amp; Full Ownership:</strong> Runs inside your own Cloudflare account with zero ongoing vendor lock-in; delivered with verification log &amp; rollback steps within 48 hours
+              <strong>Indicative 48h Initial Assessment:</strong> Subject to scope, required access and availability; agree staging, verification evidence, rollback and production-cutover timing separately. No guaranteed cutover or SLA.
             </span>
           </div>
         </div>

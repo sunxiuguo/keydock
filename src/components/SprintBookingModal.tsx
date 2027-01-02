@@ -25,6 +25,19 @@ export const KEYDOCK_PLAN_OPTIONS = [
   'Studio Managed Cloud ($49/mo)',
 ] as const;
 
+// Preserve stable plan strings used by submission and payment selection, while
+// presenting qualified labels to prospective users.
+const PLAN_LABELS = [
+  'Staged Single-App ($299 / ¥1,999)',
+  'Staged Multi-Product ($450 / ¥2,999)',
+  'Planned Indie Cloud ($19/mo)',
+  'Planned Studio Cloud ($49/mo)',
+] as const;
+function planLabel(plan: string): string {
+  const index = KEYDOCK_PLAN_OPTIONS.findIndex((option) => option === plan);
+  return PLAN_LABELS[index] ?? plan;
+}
+
 interface SprintBookingModalProps {
   open: boolean;
   initialPlan: string;
@@ -106,10 +119,10 @@ export function SprintBookingModal({
         ref: res.ref,
         message:
           res.message ??
-          'Migration request logged. Fixed scope confirmation & payment link will arrive within 12 hours.',
+          'Scope inquiry recorded. Scope, availability, timing and payment terms are not yet confirmed.',
         submitted: snapshot,
       });
-      onNotify?.(`Booking logged (${res.ref})`);
+      onNotify?.(`Scope inquiry recorded (${res.ref})`);
     } else {
       setError(res.error);
     }
@@ -117,12 +130,14 @@ export function SprintBookingModal({
 
   const activeSummaryPayload = receipt?.submitted ?? currentPayload;
   const activeIsSprint = isSprintPlan(activeSummaryPayload.plan);
+  const displaySummaryPayload = { ...activeSummaryPayload, plan: planLabel(activeSummaryPayload.plan) };
+  const displaySummary = `${formatKeyDockSummary(activeSummaryPayload, receipt?.ref)}\nRequested option: ${displaySummaryPayload.plan}\nThe Plan field is a legacy reference identifier, not a timing promise. This is a non-binding scope inquiry; availability, timing and payment are not confirmed.`;
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(formatKeyDockSummary(activeSummaryPayload, receipt?.ref));
+      await navigator.clipboard.writeText(displaySummary);
       setCopied(true);
-      onNotify?.('Copied booking summary');
+      onNotify?.('Copied scope inquiry summary');
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       // Ignore clipboard failures in restricted environments
@@ -130,8 +145,8 @@ export function SprintBookingModal({
   };
 
   const backupMailHref = `mailto:${DIRECT_CONTACT_EMAIL}?subject=${encodeURIComponent(
-    `KeyDock Request: ${activeSummaryPayload.plan}${receipt ? ` [${receipt.ref}]` : ''}`,
-  )}&body=${encodeURIComponent(formatKeyDockSummary(activeSummaryPayload, receipt?.ref))}`;
+    `KeyDock Scope Inquiry: ${displaySummaryPayload.plan}${receipt ? ` [${receipt.ref}]` : ''}`,
+  )}&body=${encodeURIComponent(displaySummary)}`;
 
   return (
     <div
@@ -152,7 +167,7 @@ export function SprintBookingModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Send size={15} />
             <h2 id="kd-booking-title" className="kd-h2">
-              Book KeyDock 48h Migration Sprint or Managed Cloud
+              Migration scope or planned hosting availability inquiry
             </h2>
           </div>
           <button
@@ -174,13 +189,13 @@ export function SprintBookingModal({
             <div>
               <div className="kd-verdict-title">
                 {activeIsSprint
-                  ? 'Fixed Scope · 48h SLA · Runs Inside Your Own Cloudflare Account'
-                  : 'Managed Edge Hosting · Custom Domain SSL Included · Zero Lock-In'}
+                  ? '48h initial assessment target · subject to scope, access and availability'
+                  : 'Planned managed hosting · availability unverified'}
               </div>
               <div className="kd-verdict-desc">
                 {activeIsSprint
-                  ? '50% deposit or Upwork escrow before cutover, up to 2 revision rounds. Scope confirmation & payment link sent within 12 hours.'
-                  : 'Monthly managed hosting onboarding — we confirm license volume, custom domain DNS, and billing link within 12 hours.'}
+                  ? 'Proposed 50% deposit or Upwork escrow before cutover, up to 2 revision rounds. Request scope and timing first; payment and production cutover are not confirmed.'
+                  : 'These are planned options, not verified current services. Ask about capacity, custom domain DNS and availability before any billing or commitment.'}
               </div>
             </div>
           </div>
@@ -195,8 +210,9 @@ export function SprintBookingModal({
                   </div>
                   <div className="kd-verdict-desc">
                     {activeIsSprint && receipt.submitted.paymentMethod === 'afdian-cny'
-                      ? `${receipt.message} For CNY sprint payment via Afdian, select the ${sprintCnyAmount(receipt.submitted.plan)} tier and include Ref ${receipt.ref} in the order note.`
-                      : `${receipt.message} We will send your ${receipt.submitted.plan} quote & billing link referencing ${receipt.ref} — no payment needed before scope confirmation.`}
+                      ? `${receipt.message} Only after scope confirmation, if you choose to settle via Afdian, use the ${sprintCnyAmount(receipt.submitted.plan)} tier and include Ref ${receipt.ref} in the order note.`
+                      : `${receipt.message} Use Ref ${receipt.ref} when discussing the requested ${planLabel(receipt.submitted.plan)} option.`}
+                    {' '}Scope, availability, timing, booking and payment are not confirmed by this receipt.
                   </div>
                 </div>
               </div>
@@ -215,7 +231,7 @@ export function SprintBookingModal({
                 )}
                 <button type="button" className="kd-btn" onClick={() => void handleCopy()}>
                   <Copy size={14} />
-                  <span>{copied ? 'Copied Summary' : 'Copy Booking Summary'}</span>
+                  <span>{copied ? 'Copied Summary' : 'Copy Scope Summary'}</span>
                 </button>
                 <button type="button" className="kd-btn" onClick={onClose}>
                   Done
@@ -241,7 +257,7 @@ export function SprintBookingModal({
               <div className="kd-form-grid">
                 <div className="kd-field">
                   <label className="kd-label" htmlFor="kd-book-plan">
-                    Plan / Sprint Package
+                    Proposed package
                   </label>
                   <select
                     id="kd-book-plan"
@@ -253,7 +269,7 @@ export function SprintBookingModal({
                   >
                     {KEYDOCK_PLAN_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
-                        {opt}
+                        {planLabel(opt)}
                       </option>
                     ))}
                   </select>
@@ -335,7 +351,7 @@ export function SprintBookingModal({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <button type="submit" className="kd-btn kd-btn-primary" disabled={submitting}>
                   <Send size={14} />
-                  <span>{submitting ? 'Submitting…' : 'Submit Request & Get Ref ID'}</span>
+                  <span>{submitting ? 'Submitting…' : 'Submit Scope Inquiry & Get Ref ID'}</span>
                 </button>
                 <button type="button" className="kd-btn" onClick={() => void handleCopy()}>
                   <Copy size={13} />
