@@ -1,7 +1,7 @@
 {
   "name": "keydock",
   "version": "1.0.0",
-  "description": "MoR-agnostic software licensing, Ed25519 offline license signing, and 100% drop-in Lemon Squeezy 2027 migration hub.",
+  "description": "MoR-agnostic software licensing, Ed25519 offline license signing, and Lemon Squeezy 2027 migration compatibility hub.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://sunxiuguo.github.io/keydock/",

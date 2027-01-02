@@ -570,7 +570,7 @@ export function auditLicenses(
       } else {
         bucket = 'active_seamless';
         seamlessCount += 1;
-        recommendedAction = 'Zero-touch drop-in migration; swap Base URL only.';
+        recommendedAction = 'Candidate for base-URL migration; verify client behavior, imported entitlements, and rollback in staging.';
       }
     }
 
@@ -735,7 +735,7 @@ curl -X POST ${shDeactivateUrl} \\
   --data-urlencode ${shKeyParam} \\
   --data-urlencode ${shInstParam}`,
 
-    typescript: `// Zero client rewrite — change only LICENSE_API_BASE
+    typescript: `// Example base-URL change; verify your existing client before cutover
 const LICENSE_API_BASE = ${jsBase}; // was: "https://api.lemonsqueezy.com"
 
 export async function activateLicense(licenseKey: string, instanceName: string) {
@@ -749,7 +749,7 @@ export async function activateLicense(licenseKey: string, instanceName: string) 
   });
   const data = await res.json();
   if (!data.activated) throw new Error(data.error ?? "Activation failed");
-  return data; // exact { activated, license_key, instance, meta } contract
+  return data; // LS-style { activated, license_key, instance, meta } response
 }
 
 // Example:

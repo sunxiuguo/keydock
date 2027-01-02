@@ -34,10 +34,29 @@ export function SandboxTab({
 }: SandboxTabProps) {
   const [baseUrl, setBaseUrl] = useState('https://licenses.yourdomain.com');
   const [instanceName, setInstanceName] = useState('MacBook-Pro-M4.local');
-  const [instanceIdInput, setInstanceIdInput] = useState('');
+  // null is the one-time default pending for this store/key selection. An
+  // explicit empty string is a valid user choice (validate without instance).
+  const [instanceField, setInstanceField] = useState<{
+    store: InMemoryLicenseStore; key: string; value: string | null; edits: number;
+  }>({ store, key: selectedKey, value: null, edits: 0 });
+  const fieldMatches = instanceField.store === store && instanceField.key === selectedKey;
+  if (!fieldMatches) {
+    setInstanceField({ store, key: selectedKey, value: null, edits: instanceField.edits + 1 });
+  }
+  const instanceIdInput = fieldMatches ? instanceField.value ?? '' : '';
+  const setInstanceIdInput = (value: string) => {
+    setInstanceField((previous) => ({
+      store, key: selectedKey, value,
+      edits: previous.edits + 1,
+    }));
+  };
   const [snippetLang, setSnippetLang] = useState<keyof DropInSnippets>('curl');
   const [copiedSnippet, setCopiedSnippet] = useState(false);
-  const [currentRecord, setCurrentRecord] = useState<LicenseRecord | null>(null);
+  const [recordSnapshot, setRecordSnapshot] = useState<{
+    store: InMemoryLicenseStore; key: string; record: LicenseRecord | null;
+  } | null>(null);
+  const currentRecord = recordSnapshot?.store === store && recordSnapshot.key === selectedKey
+    ? recordSnapshot.record : null;
   const [presets, setPresets] = useState<{ label: string; key: string }[]>([]);
   const [exchange, setExchange] = useState<LastExchange | null>(null);
 
@@ -68,18 +87,21 @@ export function SandboxTab({
       }
 
       const rec = targetKey ? await store.getLicenseByKey(targetKey) : null;
-      if (active) {
-        setCurrentRecord(rec);
-        if (rec && rec.instances.length > 0 && !rec.instances.some((i) => i.id === instanceIdInput)) {
-          setInstanceIdInput(rec.instances[0].id);
-        }
+      if (active && targetKey === selectedKey) {
+        setRecordSnapshot({ store, key: targetKey, record: rec });
+        setInstanceField((previous) => {
+          if (previous.store !== store || previous.key !== targetKey || previous.value !== null) {
+            return previous;
+          }
+          return { ...previous, value: rec?.instances[0]?.id ?? '' };
+        });
       }
     })();
 
     return () => {
       active = false;
     };
-  }, [store, storeVersion, selectedKey, onSelectKey, instanceIdInput]);
+  }, [store, storeVersion, selectedKey, onSelectKey]);
 
   // Auto-run an initial validate on first entry so the JSON inspector is never blank
   useEffect(() => {
@@ -118,8 +140,14 @@ export function SandboxTab({
       requestBody: { license_key: selectedKey, instance_name: instanceName },
       responseBody: res.body,
     });
-    if (res.body.instance?.id) {
-      setInstanceIdInput(res.body.instance.id);
+    const activatedId = res.body.instance?.id;
+    if (activatedId) {
+      setInstanceField((previous) => {
+        if (previous.store !== store || previous.key !== selectedKey || previous.edits !== instanceField.edits) {
+          return previous;
+        }
+        return { ...previous, value: activatedId, edits: previous.edits + 1 };
+      });
     }
     onStoreMutated();
     onNotify(res.body.activated ? `Seat activated (${res.body.instance?.name})` : `Blocked: ${res.body.error}`);
@@ -160,6 +188,14 @@ export function SandboxTab({
       requestBody: { license_key: selectedKey, instance_id: instId },
       responseBody: res.body,
     });
+    if (res.body.deactivated) {
+      setInstanceField((previous) => {
+        if (previous.store !== store || previous.key !== selectedKey || previous.edits !== instanceField.edits || previous.value !== instId) {
+          return previous;
+        }
+        return { ...previous, value: '', edits: previous.edits + 1 };
+      });
+    }
     onStoreMutated();
     onNotify(res.body.deactivated ? 'Seat deactivated and freed' : `Failed: ${res.body.error}`);
   };
@@ -193,7 +229,7 @@ export function SandboxTab({
         <div>
           <h1 className="kd-h1">Drop-in Lemon Squeezy API Sandbox</h1>
           <p className="kd-subtitle">
-            Execute live <code>/v1/licenses/activate</code>, <code>/validate</code>, and <code>/deactivate</code> calls against the migrated store — zero client code rewrite, swap Base URL only.
+            Exercise local API-style <code>/v1/licenses/activate</code>, <code>/validate</code>, and <code>/deactivate</code> responses against the imported sample store. Verify real client response handling before switching its base URL.
           </p>
         </div>
 
@@ -215,10 +251,10 @@ export function SandboxTab({
       </div>
 
       <div className="kd-split-2">
-        {/* Left: Live API Runner + Seat State */}
+        {/* Left: Local API Runner + Seat State */}
         <section className="kd-panel">
           <div className="kd-panel-head">
-            <h2 className="kd-h2">Live Endpoint Runner</h2>
+            <h2 className="kd-h2">Local API Runner</h2>
             {currentRecord ? (
               <span
                 className={`kd-badge ${
@@ -364,14 +400,14 @@ export function SandboxTab({
               </div>
             )}
 
-            {/* Exact Lemon Squeezy Contract Response Well */}
+            {/* Lemon Squeezy-style Response Well */}
             {exchange && (
               <div className="kd-code-box">
-                <div className="kd-code-head tabular">
-                  <span className="mono">
+                <div className="kd-code-head tabular" style={{ flexWrap: 'wrap' }}>
+                  <span className="mono" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                     POST {exchange.endpoint}
                   </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0, maxWidth: '100%' }}>
                     <span>{exchange.latencyMs}ms</span>
                     <span
                       className={`kd-badge ${exchange.status === 200 ? 'ok' : 'danger'}`}
@@ -399,8 +435,8 @@ export function SandboxTab({
         {/* Right: 1-Line Base URL Drop-in Snippets */}
         <section className="kd-panel">
           <div className="kd-panel-head">
-            <h2 className="kd-h2">Zero-Rewrite Client Cutover</h2>
-            <span className="kd-badge ok">100% LS JSON Contract</span>
+            <h2 className="kd-h2">Base-URL Cutover Example</h2>
+            <span className="kd-badge ok">LS-style JSON response</span>
           </div>
 
           <div className="kd-panel-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

@@ -396,15 +396,15 @@ export function WebhooksDeployTab({
         </div>
       </section>
 
-      {/* Part 3: Self-Host Free, Managed Hosting & 48h Fixed-Price Migration Sprint */}
+      {/* Part 3: Self-host, planned hosting and staged migration scope */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="kd-section-head">
           <div>
             <h2 className="kd-h2" style={{ fontSize: 17 }}>
-              Need a 48h Fixed-Price Setup / Zero-Downtime Migration Sprint? ($299–$450)
+              Staged migration assessment and cutover support ($299–$450)
             </h2>
             <p className="kd-subtitle">
-              Keygen&apos;s paid hosted Starter plan starts at $99/mo + $995/yr for a custom domain ($2,183/yr). Self-host KeyDock free forever (MIT), or book a fixed-scope 48h cutover sprint in your own Cloudflare account.
+              KeyDock is MIT software and Keygen CE also offers free self-hosting. Compare actual hosting and maintenance costs. Request a staged migration assessment; 48h is an indicative assessment target, subject to scope, access and availability.
             </p>
           </div>
         </div>
@@ -419,7 +419,7 @@ export function WebhooksDeployTab({
               $0 <span className="kd-plan-period">/ forever</span>
             </div>
             <ul className="kd-plan-list">
-              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> 100% Lemon Squeezy drop-in API on your Cloudflare Workers + D1</li>
+              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Lemon Squeezy License API compatibility on your Cloudflare Workers + D1</li>
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Ed25519 offline token signing + Creem, Stripe, Paddle &amp; Afdian adapters</li>
               <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Unlimited keys, custom domains, and full source control</li>
             </ul>
@@ -437,16 +437,16 @@ export function WebhooksDeployTab({
 
           <div className="kd-plan">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontWeight: 700, fontSize: 15 }}>Indie Cloud / Studio</span>
-              <span className="kd-badge accent">Managed Edge</span>
+              <span style={{ fontWeight: 700, fontSize: 15 }}>Planned Indie Cloud / Studio</span>
+              <span className="kd-badge accent">Availability unverified</span>
             </div>
             <div className="kd-plan-price tabular">
               $19 <span className="kd-plan-period">/ mo · Studio $49/mo</span>
             </div>
             <ul className="kd-plan-list">
-              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Custom domain SSL included ($0 extra vs Keygen $995/yr)</li>
-              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Indie: 10k active licenses · Studio: 100k licenses &amp; multi-product audit logs</li>
-              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Automated daily D1 snapshots, webhook retries &amp; uptime alerts</li>
+              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Proposed custom domain SSL; availability not verified</li>
+              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Target Indie: 10k active licenses · Studio: 100k licenses &amp; multi-product audit logs</li>
+              <li><Check size={14} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 3 }} /> Planned daily D1 snapshots, webhook retries &amp; uptime alerts</li>
             </ul>
             <button
               type="button"
@@ -455,22 +455,22 @@ export function WebhooksDeployTab({
               onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[2])}
             >
               <Send size={14} />
-              <span>Request Managed Hosting</span>
+              <span>Check planned hosting availability</span>
             </button>
           </div>
 
           <div className="kd-plan featured">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontWeight: 700, fontSize: 15 }}>48h Migration Sprint</span>
-              <span className="kd-badge danger">48h SLA · Fixed-Price</span>
+              <span style={{ fontWeight: 700, fontSize: 15 }}>Staged Migration Support</span>
+              <span className="kd-badge danger">48h assessment target</span>
             </div>
             <div className="kd-plan-price tabular">
               $299–$450 <span className="kd-plan-period">one-time</span>
             </div>
             <ul className="kd-plan-list">
-              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$299 Single-App:</strong> Lemon Squeezy CSV/API + instance UUID audit, D1 import, Cloudflare Worker + custom domain SSL &amp; live contract verification</li>
-              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$450 Multi-Product:</strong> Missing-UUID export or +1 grace-seat re-activation plan, PayPal subscriber rebind kit &amp; verified webhooks for up to 2 MoRs (Creem, Stripe, Paddle, or Afdian)</li>
-              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> Delivered in 48 hours inside your Cloudflare account with rollback runbook — zero downtime for keys with preserved instance UUIDs</li>
+              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$299 Single-App:</strong> Lemon Squeezy CSV/API + instance UUID audit, D1 import, proposed Worker + custom domain SSL setup &amp; staging contract verification</li>
+              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> <strong>$450 Multi-Product:</strong> Missing-UUID export or +1 grace-seat re-activation plan, PayPal subscriber rebind kit &amp; staged webhook verification for up to 2 MoRs (Creem, Stripe, Paddle, or Afdian)</li>
+              <li><Check size={14} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 3 }} /> Indicative 48h assessment after scope, access and availability are confirmed; preserve instance UUIDs and verify clients, entitlements and rollback in staging. Agree production timing separately; uninterrupted operation is not guaranteed</li>
             </ul>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <button
@@ -480,7 +480,7 @@ export function WebhooksDeployTab({
                 onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[0])}
               >
                 <Send size={14} />
-                <span>Book 48h Sprint ($299–$450)</span>
+                <span>Request migration scope ($299–$450)</span>
               </button>
               <button
                 type="button"
@@ -489,7 +489,7 @@ export function WebhooksDeployTab({
                 onClick={() => onOpenBooking(KEYDOCK_PLAN_OPTIONS[0], 'afdian-cny')}
               >
                 <CreditCard size={14} />
-                <span>CNY 爱发电预约 (¥1,999–¥2,999)</span>
+                <span>CNY 爱发电范围咨询 (¥1,999–¥2,999)</span>
               </button>
             </div>
           </div>
