@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS licenses (
   billing_type TEXT NOT NULL DEFAULT 'one_time',
   disabled_reason TEXT,
   order_status TEXT NOT NULL DEFAULT 'paid' CHECK (order_status IN ('paid', 'refunded', 'canceled')),
-  revoked_by_refund_at TEXT
+  revoked_by_refund_at TEXT,
+  snapshot_protection INTEGER NOT NULL DEFAULT 2 CHECK (snapshot_protection IN (0, 1, 2))
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_licenses_key ON licenses(key COLLATE NOCASE);
@@ -103,6 +104,8 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   processed_at TEXT NOT NULL,
   PRIMARY KEY (provider, event_id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_webhook_events_snapshot_protection ON webhook_events(license_key COLLATE NOCASE, normalized_type, action_taken);
 
 -- Persists terminal refund and subscription-cancellation tombstones so out-of-order
 -- late order_paid webhooks cannot resurrect or issue an active license.

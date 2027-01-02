@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import {
@@ -33,13 +36,14 @@ const README_MD = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
  * AUTOINCREMENT, real COLLATE NOCASE unique indexes, real SQLite triggers, and
  * real transactional `batch()` rollback semantics.
  */
-function createRealSqliteD1(): {
+function createRealSqliteD1(schema: string | null = SCHEMA_SQL, file = ':memory:'): {
   d1: D1DatabaseLike;
   rawDb: DatabaseSync;
   stats: { batchCalls: number; maxBatchStatements: number };
 } {
-  const rawDb = new DatabaseSync(':memory:');
-  rawDb.exec(SCHEMA_SQL);
+  const rawDb = new DatabaseSync(file);
+  rawDb.exec('PRAGMA foreign_keys = ON');
+  if (schema !== null) rawDb.exec(schema);
   const stats = { batchCalls: 0, maxBatchStatements: 0 };
 
   interface InternalStatement extends D1PreparedStatement {
@@ -1068,5 +1072,438 @@ describe('Cloudflare Worker HTTP Router & Real SQLite D1 Adapter', () => {
     });
     expect(k3Renew.actionTaken).toBe('reactivated');
     expect(k3Renew.licenseKey).toBe(k2Log.licenseKey);
+  });
+});
+
+describe('Stale migration imports preserve local licensing lifecycle', () => {
+  it.each(['generated SQL', 'D1 bulk', 'memory bulk'] as const)('%s cannot undo subscription cancellation, but a newer payment can', async (route) => {
+    const { d1, rawDb } = createRealSqliteD1();
+    const store = route === 'memory bulk' ? new InMemoryLicenseStore([]) : new D1LicenseStore(d1);
+    const engine = new KeyDockLicenseEngine(store, { now: () => new Date('2027-01-02T00:00:00Z') });
+    const base: NormalizedWebhookEvent = {
+      provider: 'creem', eventId: 'synthetic-import-purchase', rawEventType: 'checkout.completed',
+      type: 'order_paid', occurredAt: '2026-12-01T10:00:00Z',
+      customerEmail: 'synthetic@example.test', customerName: 'Synthetic', productName: 'Fixture', variantName: 'Trial',
+      externalOrderId: 'synthetic-import-order', externalSubscriptionId: 'synthetic-import-sub',
+      amountCents: 1900, currency: 'USD', activationLimit: 3, billingType: 'subscription', paymentMethod: 'card',
+      expiresAt: '2027-02-01T00:00:00Z',
+    };
+    const first = await engine.applyWebhookEvent(base);
+    expect(first.actionTaken).toBe('issued');
+    const key = first.licenseKey!;
+    expect((await engine.activate({ license_key: key, instance_name: 'Synthetic device' })).status).toBe(200);
+    const before = (await store.getLicenseByKey(key))!;
+    const cancel = await engine.applyWebhookEvent({
+      ...base, eventId: 'synthetic-import-cancel', type: 'subscription_canceled',
+      rawEventType: 'subscription.canceled', occurredAt: '2026-12-20T00:00:00Z',
+      externalOrderId: null, expiresAt: null,
+    });
+    expect(cancel.actionTaken).toBe('revoked');
+    const canceled = (await store.getLicenseByKey(key))!;
+    expect(canceled.status).toBe('disabled');
+    expect(canceled.order_status).toBe('canceled');
+    expect((await engine.validate({ license_key: key })).status).toBe(400);
+    const stalePayment = await engine.applyWebhookEvent({
+      ...base, eventId: 'synthetic-import-stale-payment', rawEventType: 'subscription.paid',
+      occurredAt: '2026-12-19T00:00:00Z',
+    });
+    expect(stalePayment.actionTaken).toBe('canceled_order_ignored');
+
+    const importRecords = async (records: LicenseRecord[]) => {
+      if (route === 'generated SQL') rawDb.exec(generateD1MigrationSql(records));
+      else await store.bulkImportLicenses(records);
+    };
+    // A stale import does not carry trustworthy lifecycle chronology.
+    const stale: LicenseRecord = { ...before, provider: 'lemon_squeezy', payment_method: 'paypal', billing_type: 'one_time', external_order_id: 'lemon_squeezy:stale-order-ref', external_subscription_id: 'lemon_squeezy:stale-sub-ref', meta: { ...before.meta, order_id: 9991, order_item_id: 9992 } };
+    for (let i = 0; i < 2; i += 1) {
+      await importRecords([stale]);
+      const after = (await store.getLicenseByKey(key))!;
+      expect(after.status).toBe('disabled');
+      expect(after.order_status).toBe('canceled');
+      expect(after.disabled_reason).toBe(canceled.disabled_reason);
+      expect(after.external_order_id).toBe(canceled.external_order_id);
+      expect(after.external_subscription_id).toBe(canceled.external_subscription_id);
+      expect(after.provider).toBe(canceled.provider);
+      expect(after.payment_method).toBe(canceled.payment_method);
+      expect(after.billing_type).toBe(canceled.billing_type);
+      expect(after.meta.order_id).toBe(canceled.meta.order_id);
+      expect(after.meta.order_item_id).toBe(canceled.meta.order_item_id);
+      expect(after.activation_usage).toBe(before.activation_usage);
+      expect(after.instances.map((x) => x.id)).toEqual(before.instances.map((x) => x.id));
+      expect(await store.getSubscriptionCanceledAt({ provider: 'creem', subscriptionId: 'synthetic-import-sub' })).toBe('2026-12-20T00:00:00.000Z');
+      expect((await engine.validate({ license_key: key })).status).toBe(400);
+      expect((await engine.activate({ license_key: key, instance_name: 'Blocked' })).status).toBe(400);
+    }
+    // Verified newer payment follows existing lifecycle rules, not the import guard.
+    const renewed = await engine.applyWebhookEvent({
+      ...base, eventId: 'synthetic-import-newer-payment', rawEventType: 'subscription.paid',
+      occurredAt: '2026-12-21T00:00:00Z', externalOrderId: 'synthetic-import-new-order',
+      expiresAt: '2027-03-01T00:00:00Z',
+    });
+    expect(renewed.actionTaken).toBe('reactivated');
+    expect((await engine.validate({ license_key: key })).status).toBe(200);
+    const active = (await store.getLicenseByKey(key))!;
+    const oldSnapshot = { ...before, activation_limit: 1, activation_usage: 9,
+      expires_at: '2027-01-01T00:00:00Z', instances: [
+        ...before.instances, { id: '11111111-1111-4111-8111-111111111111', license_key_id: before.id,
+          name: 'Old device', created_at: before.created_at }
+      ] };
+    // Both active and explicit refund snapshots lack authority to alter a key
+    // managed by a successfully applied verified payment, including old refs.
+    await importRecords([oldSnapshot]);
+    await importRecords([{ ...oldSnapshot, status: 'disabled', order_status: 'refunded',
+      revoked_by_refund_at: '2026-12-25T00:00:00Z' }]);
+    expect(await store.getLicenseByKey(key)).toEqual(active);
+    expect((await engine.validate({ license_key: key })).status).toBe(200);
+    // A genuine later verified refund for the current order must still work.
+    const verifiedRefund = await engine.applyWebhookEvent({ ...base,
+      eventId: 'synthetic-current-refund', type: 'refunded', occurredAt: '2026-12-22T00:00:00Z',
+      externalOrderId: 'synthetic-import-new-order', rawEventType: 'refund.created' });
+    expect(verifiedRefund.actionTaken).toBe('revoked');
+    expect((await store.getLicenseByKey(key))?.order_status).toBe('refunded');
+    expect((await engine.validate({ license_key: key })).status).toBe(400);
+
+  });
+
+  it.each(['generated SQL', 'D1 bulk', 'memory bulk'] as const)('%s preserves a disabled paid record and allows explicit incoming refund', async (route) => {
+    const { d1, rawDb } = createRealSqliteD1();
+    const store = route === 'memory bulk' ? new InMemoryLicenseStore([]) : new D1LicenseStore(d1);
+    const engine = new KeyDockLicenseEngine(store, { now: () => new Date('2027-01-02T00:00:00Z') });
+    const [record] = parseAndAuditLemonSqueezyExport('key,status,activation_limit,instances_count,customer_email\nSYNTHETIC-DISABLED,active,3,0,synthetic@example.test').items.map((i) => i.record);
+    const importRecords = async (records: LicenseRecord[]) => {
+      if (route === 'generated SQL') rawDb.exec(generateD1MigrationSql(records));
+      else await store.bulkImportLicenses(records);
+    };
+    await importRecords([record]);
+    const activeOriginal = (await store.getLicenseByKey(record.key))!;
+    await importRecords([{ ...activeOriginal, activation_limit: 5, expires_at: '2027-04-01T00:00:00Z' }]);
+    const active = (await store.getLicenseByKey(record.key))!;
+    expect(active.activation_limit).toBe(5);
+    expect(active.expires_at).toBe('2027-04-01T00:00:00Z');
+    // Existing disabled does not imply a refund. A typed stored state records the actual reason.
+    await store.updateLicense({ ...active, status: 'disabled', order_status: 'paid', disabled_reason: 'Synthetic administrative hold' });
+    await importRecords([{ ...active, disabled_reason: null }]);
+    const held = (await store.getLicenseByKey(record.key))!;
+    expect([held.status, held.order_status, held.disabled_reason]).toEqual(['disabled', 'paid', 'Synthetic administrative hold']);
+    expect((await engine.validate({ license_key: record.key })).status).toBe(400);
+    const refund = { ...held, status: 'disabled' as const, order_status: 'refunded' as const, disabled_reason: 'Synthetic verified refund', revoked_by_refund_at: '2027-01-02T00:00:00.000Z' };
+    await importRecords([refund]);
+    await importRecords([active]);
+    const returned = (await store.getLicenseByKey(record.key))!;
+    expect([returned.status, returned.order_status, returned.disabled_reason, returned.revoked_by_refund_at]).toEqual(['disabled', 'refunded', refund.disabled_reason, refund.revoked_by_refund_at]);
+    // Legacy inconsistent row with a refund timestamp is still terminal on re-import.
+    await store.updateLicense({ ...returned, status: 'active', order_status: 'paid' }, { allowOverwriteRefunded: true });
+    await importRecords([active]);
+    const repaired = (await store.getLicenseByKey(record.key))!;
+    expect([repaired.status, repaired.order_status, repaired.revoked_by_refund_at]).toEqual(['disabled', 'refunded', refund.revoked_by_refund_at]);
+    expect((await engine.validate({ license_key: record.key })).status).toBe(400);
+
+  });
+});
+
+describe('Incoming terminal import normalization', () => {
+  it.each(['generated SQL', 'D1 bulk', 'memory bulk'] as const)('%s blocks inconsistent refund timestamps immediately on insert and active conflict', async (route) => {
+    const { d1, rawDb } = createRealSqliteD1();
+    const store = route === 'memory bulk' ? new InMemoryLicenseStore([]) : new D1LicenseStore(d1);
+    const engine = new KeyDockLicenseEngine(store, { now: () => new Date('2027-01-02T00:00:00Z') });
+    const seed = parseAndAuditLemonSqueezyExport('key,status,activation_limit,payment_method,billing_type\nNEW-REFUND,active,3,card,one_time\nEXISTING-REFUND,active,3,card,one_time').items.map(x => x.record);
+    const importRecords = async (records: LicenseRecord[]) => {
+      if (route === 'generated SQL') rawDb.exec(generateD1MigrationSql(records));
+      else await store.bulkImportLicenses(records);
+    };
+    await importRecords([seed[1]]);
+    expect((await engine.validate({ license_key: seed[1].key })).status).toBe(200);
+    await importRecords(seed.map(x => ({ ...x, status: 'active', order_status: 'paid', revoked_by_refund_at: '2026-12-31T00:00:00Z' })));
+    for (const record of seed) {
+      const actual = (await store.getLicenseByKey(record.key))!;
+      expect([actual.status, actual.order_status, actual.revoked_by_refund_at]).toEqual(['disabled', 'refunded', '2026-12-31T00:00:00Z']);
+      expect((await engine.validate({ license_key: record.key })).status).toBe(400);
+      expect((await engine.activate({ license_key: record.key, instance_name: 'Synthetic blocked' })).status).toBe(400);
+    }
+  });
+});
+
+describe('Snapshot admin import receipts', () => {
+  it('reports a skipped webhook-managed row without resetting pagination or blocking ordinary imports', async () => {
+    const { d1, rawDb } = createRealSqliteD1();
+    const store = new D1LicenseStore(d1);
+    const engine = new KeyDockLicenseEngine(store, { now: () => new Date('2027-01-02T00:00:00Z') });
+    const event: NormalizedWebhookEvent = {
+      provider: 'creem', eventId: 'synthetic-skip-receipt', type: 'order_paid', rawEventType: 'checkout.completed',
+      occurredAt: '2026-12-01T00:00:00Z', customerEmail: 'fixture@example.test', customerName: 'Synthetic',
+      productName: 'Fixture', variantName: 'Test', externalOrderId: 'current-order', externalSubscriptionId: null,
+      amountCents: 1000, currency: 'USD', activationLimit: 3, billingType: 'one_time', paymentMethod: 'card',
+      expiresAt: '2027-03-01T00:00:00Z',
+    };
+    const key = (await engine.applyWebhookEvent(event)).licenseKey!;
+    const original = (await store.getLicenseByKey(key))!;
+    const ordinary = parseAndAuditLemonSqueezyExport('key,status,activation_limit,order_id,payment_method,billing_type\nORDINARY,active,3,1234,card,one_time').items[0].record;
+    await store.bulkImportLicenses([ordinary]);
+    // Colliding external order on incoming managed row must not abort ordinary row.
+    const stale = { ...original, key: key.toLowerCase(), external_order_id: ordinary.external_order_id,
+      provider: ordinary.provider, status: 'disabled', order_status: 'refunded', activation_limit: 9 };
+    const response = await handleKeyDockRequest(new Request('https://licenses.example.test/v1/admin/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer synthetic-admin' },
+      body: JSON.stringify({ licenses: [stale, { ...ordinary, activation_limit: 6 }], offset: 4, total: 6 }),
+    }), { DB: d1, KEYDOCK_ADMIN_KEY: 'synthetic-admin' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ imported: 1, skipped_protected: 1, protected_note: expect.stringContaining('legacy-unknown'), next_offset: 6, has_more: false });
+    expect(await store.getLicenseByKey(key)).toEqual(original);
+    expect((await store.getLicenseByKey(ordinary.key))?.activation_limit).toBe(6);
+    rawDb.exec(generateD1MigrationSql([stale as LicenseRecord]));
+    expect(await store.getLicenseByKey(key)).toEqual(original);
+  });
+});
+
+describe('Persist snapshot protection before payment event finalization', () => {
+  for (const route of ['generated SQL', 'D1 bulk', 'memory bulk'] as const) {
+    for (const firstKind of ['new key', 'existing imported order', 'existing imported subscription'] as const) {
+      it(`${route}: ${firstKind} cannot be overwritten before successful payment log persists`, async () => {
+        const { d1, rawDb } = createRealSqliteD1();
+        const store = route === 'memory bulk' ? new InMemoryLicenseStore([]) : new D1LicenseStore(d1);
+        const engine = new KeyDockLicenseEngine(store, { now: () => new Date('2027-01-02T00:00:00Z') });
+        const importRecords = async (records: LicenseRecord[]) => {
+          if (route === 'generated SQL') rawDb.exec(generateD1MigrationSql(records));
+          else await store.bulkImportLicenses(records);
+        };
+        const event: NormalizedWebhookEvent = {
+          provider: 'creem', eventId: 'synthetic-first-payment', type: 'order_paid', rawEventType: 'checkout.completed',
+          occurredAt: '2026-12-31T00:00:00Z', customerEmail: 'fixture@example.test', customerName: 'Synthetic',
+          productName: 'Fixture', variantName: 'Test', externalOrderId: 'fresh-order', externalSubscriptionId: 'fresh-sub',
+          amountCents: 1000, currency: 'USD', activationLimit: 3, billingType: 'subscription', paymentMethod: 'card',
+          expiresAt: '2027-03-01T00:00:00Z',
+        };
+        if (firstKind !== 'new key') {
+          const parsed = parseAndAuditLemonSqueezyExport('key,status,activation_limit,payment_method,billing_type\nPRE-EXISTING,active,8,card,subscription').items[0].record;
+          await importRecords([{...parsed, provider: 'creem',
+            external_order_id: firstKind === 'existing imported order' ? 'creem:fresh-order' : 'creem:old-order',
+            external_subscription_id: firstKind === 'existing imported subscription' ? 'creem:fresh-sub' : null,
+            expires_at: '2027-01-02T00:00:00Z' }]);
+        }
+        const originalFinalize = store.finalizeWebhookEvent.bind(store);
+        let observedWindow = false;
+        let checkedRecord: LicenseRecord | null = null;
+        store.finalizeWebhookEvent = async log => {
+          if (log.normalizedType === 'order_paid' && log.licenseKey) {
+            const finalized = (await store.listWebhookEvents()).some(x => x.eventId === log.eventId && x.licenseKey === log.licenseKey);
+            expect(finalized).toBe(false);
+            const committed = (await store.getLicenseByKey(log.licenseKey))!;
+            expect(committed.external_order_id).toBe('creem:fresh-order');
+            expect(committed.activation_limit).toBe(3);
+            expect(committed.expires_at).toBe('2027-03-01T00:00:00Z');
+            if (route !== 'memory bulk') {
+              expect(rawDb.prepare('SELECT snapshot_protection FROM licenses WHERE key = ?').get(committed.key)?.snapshot_protection).toBe(1);
+            }
+            const stale: LicenseRecord = { ...committed, key: committed.key.toLowerCase(),
+              external_order_id: 'creem:stale-order', external_subscription_id: 'creem:stale-sub',
+              activation_limit: 9, activation_usage: 1, expires_at: null, status: 'active',
+              instances: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Stale device',
+                license_key_id: committed.id, created_at: committed.created_at }] };
+            await importRecords([stale]);
+            expect(await store.getLicenseByKey(log.licenseKey)).toEqual(committed);
+            // Also try a historical explicit refund that does not match current payment proof.
+            await importRecords([{...stale, status:'disabled', order_status:'refunded',
+              revoked_by_refund_at:'2026-12-01T00:00:00Z'}]);
+            // Manual same-order duplicate issuance is not a verified payment and
+            // cannot use the createLicense collision-enrichment path to replace
+            // a newly protected entitlement.
+            const manualDuplicate = await engine.issueLicense({
+              customerEmail: 'fixture@example.test', customerName: 'Synthetic', productName:'Fixture',
+              variantName:'Test', provider:'creem', externalOrderId:'fresh-order',
+              externalSubscriptionId:'stale-manual-sub', expiresAt:'2026-01-01T00:00:00Z',
+            });
+            expect(manualDuplicate.key).toBe(committed.key);
+            checkedRecord = await store.getLicenseByKey(log.licenseKey);
+            expect(checkedRecord).toEqual(committed);
+            observedWindow = true;
+          }
+          await originalFinalize(log);
+        };
+        const accepted = await engine.applyWebhookEvent(event);
+        expect(['issued','reactivated','subscription_linked']).toContain(accepted.actionTaken);
+        expect(observedWindow).toBe(true);
+        expect(checkedRecord).not.toBeNull();
+        const refunded = await engine.applyWebhookEvent({ ...event, eventId:'synthetic-current-refund',
+          type:'refunded', rawEventType:'refund.created', occurredAt:'2027-01-01T00:00:00Z',
+          externalSubscriptionId:null });
+        expect(refunded.actionTaken).toBe('revoked');
+        expect((await engine.validate({ license_key: accepted.licenseKey! })).status).toBe(400);
+      });
+    }
+  }
+});
+
+describe('Legacy native SQLite upgrade for snapshot provenance', () => {
+  const oldSchema = readFileSync(new URL('./fixtures/schema-before-snapshot-protection.sql', import.meta.url), 'utf8');
+  const upgrade = readFileSync(new URL('../worker/legacy-upgrades/0001_snapshot_protection.sql', import.meta.url), 'utf8');
+  it('upgrades the exact old schema without changing records, accepts ordinary LS snapshots, and protects unknown history', async () => {
+    expect(createHash('sha256').update(oldSchema).digest('hex')).toBe('dec933aab9be0f82374d637a5d5ebd3bc6065893f4449c58ad0c2b2a86789bd5');
+    const { d1, rawDb } = createRealSqliteD1(oldSchema);
+    const seed = [
+      ['LS-ORDINARY', 'lemon_squeezy', 'lemon_squeezy:10', null],
+      ['LS-FOREIGN-REF', 'lemon_squeezy', 'stripe:pi_legacy', null],
+      ['MANUAL-UNKNOWN','manual',null,null],
+      ['CREEM-UNKNOWN','creem','creem:missing-log','creem:missing-sub'],
+      ['CREEM-ACCEPTED','creem','creem:accepted','creem:accepted-sub'],
+      ['CREEM-IGNORED','creem','creem:ignored',null],
+      ['LS-ACCEPTED','lemon_squeezy','lemon_squeezy:11',null],
+    ] as const;
+    for (const [key, provider, order, sub] of seed) {
+      rawDb.prepare("INSERT INTO licenses(key,status,activation_limit,created_at,provider,external_order_id,external_subscription_id) VALUES(?,'active',3,'2026-01-01T00:00:00Z',?,?,?)").run(key,provider,order,sub);
+    }
+    rawDb.prepare("INSERT INTO license_instances(id,license_key_id,license_key,name,created_at) SELECT ?,id,key,'Synthetic','2026-01-01T00:00:00Z' FROM licenses WHERE key='CREEM-ACCEPTED'")
+      .run('22222222-2222-4222-8222-222222222222');
+    for (const [eventId, action, key] of [['accepted','issued','creem-accepted'],['ignored','duplicate_ignored','CREEM-IGNORED'],['legacy-link','subscription_linked','LS-ACCEPTED']]) {
+      rawDb.prepare("INSERT INTO webhook_events(provider,event_id,raw_event_type,normalized_type,action_taken,license_key,processed_at) VALUES('creem',?,'checkout.completed','order_paid',?,?,'2026-01-03T00:00:00Z')").run(eventId,action,key);
+    }
+    rawDb.prepare("INSERT INTO revoked_external_refs(provider,ref_kind,external_id,revoked_at) VALUES('creem','order','creem:historical','2026-01-04T00:00:00Z')").run();
+    const oldRows = rawDb.prepare('SELECT * FROM licenses ORDER BY id').all();
+    const oldInstances = rawDb.prepare('SELECT * FROM license_instances').all();
+    const oldLogs = rawDb.prepare('SELECT * FROM webhook_events ORDER BY event_id').all();
+    const oldTombstones = rawDb.prepare('SELECT * FROM revoked_external_refs').all();
+    const store = new D1LicenseStore(d1);
+    const before = (await store.getLicenseByKey('LS-ORDINARY'))!;
+    // New import SQL is intentionally incompatible before the explicit upgrade.
+    await expect(store.bulkImportLicenses([{...before, activation_limit:9}])).rejects.toThrow(/snapshot_protection/);
+    expect(() => rawDb.exec(generateD1MigrationSql([{...before, activation_limit:9}]))).toThrow(/snapshot_protection/);
+    expect(rawDb.prepare('SELECT * FROM licenses ORDER BY id').all()).toEqual(oldRows);
+    // A failed native migration transaction leaves the legacy schema and data intact.
+    rawDb.exec('BEGIN IMMEDIATE');
+    try {
+      rawDb.exec(upgrade);
+      expect(() => rawDb.exec('SELECT intentionally_missing_column FROM licenses')).toThrow();
+    } finally { rawDb.exec('ROLLBACK'); }
+    expect(rawDb.prepare('PRAGMA table_info(licenses)').all().map(x => x.name)).not.toContain('snapshot_protection');
+    expect(rawDb.prepare('SELECT * FROM licenses ORDER BY id').all()).toEqual(oldRows);
+    // Exact upgrade statements in a real SQLite transaction; no remote D1.
+    rawDb.exec('BEGIN IMMEDIATE');
+    try { rawDb.exec(upgrade); rawDb.exec('COMMIT'); } catch(e) { rawDb.exec('ROLLBACK'); throw e; }
+    const upgraded = rawDb.prepare('SELECT * FROM licenses ORDER BY id').all();
+    expect(upgraded.map(({snapshot_protection,...row}) => row)).toEqual(oldRows);
+    expect(upgraded.map(x => [x.key,x.snapshot_protection])).toEqual([
+      ['LS-ORDINARY',0], ['LS-FOREIGN-REF',2], ['MANUAL-UNKNOWN',2],
+      ['CREEM-UNKNOWN',2], ['CREEM-ACCEPTED',1], ['CREEM-IGNORED',2], ['LS-ACCEPTED',1]
+    ]);
+    expect(rawDb.prepare('SELECT * FROM license_instances').all()).toEqual(oldInstances);
+    expect(rawDb.prepare('SELECT * FROM webhook_events ORDER BY event_id').all()).toEqual(oldLogs);
+    expect(rawDb.prepare('SELECT * FROM revoked_external_refs').all()).toEqual(oldTombstones);
+    expect(rawDb.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect(rawDb.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+    const fromStore = await store.listLicenses();
+    const attempted = fromStore.map(x => ({...x, activation_limit:7, expires_at:'2027-04-01T00:00:00Z'}));
+    const receipt = await store.bulkImportLicenses(attempted);
+    expect(receipt).toMatchObject({imported:1, skippedProtected:6});
+    const ambiguous = attempted.find(x=>x.key==='CREEM-UNKNOWN')!;
+    const mixed = await handleKeyDockRequest(new Request('https://licenses.example.test/v1/admin/import',{
+      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer synthetic-admin'},
+      body:JSON.stringify({licenses:[ambiguous,{...attempted.find(x=>x.key==='LS-ORDINARY')!,activation_limit:7}],offset:0,total:2})
+    }),{DB:d1,KEYDOCK_ADMIN_KEY:'synthetic-admin'});
+    expect(mixed.status).toBe(200);
+    expect(await mixed.json()).toMatchObject({imported:1,skipped_protected:1,protected_note:expect.stringContaining('legacy-unknown'),next_offset:2});
+    // SQL generated independently also protects all 6 rows.
+    rawDb.exec(generateD1MigrationSql(attempted.map(x=>({...x,activation_limit:8}))));
+    for (const old of fromStore) {
+      const current = (await store.getLicenseByKey(old.key))!;
+      if (old.key==='LS-ORDINARY') {
+        expect(current.activation_limit).toBe(8);
+        expect(current.expires_at).toBe('2027-04-01T00:00:00Z');
+      } else expect(current).toEqual(old);
+    }
+    // Incoming untrusted marker cannot lock a newly imported ordinary row or
+    // erase provenance of a previously protected key.
+    const forged = {...before,key:'ROW-WITH-FORGED-FIELD',external_order_id:'lemon_squeezy:new',snapshot_protection:1};
+    await store.bulkImportLicenses([forged]);
+    expect(rawDb.prepare("SELECT snapshot_protection FROM licenses WHERE key='ROW-WITH-FORGED-FIELD'").get()?.snapshot_protection).toBe(0);
+    expect(() => rawDb.exec(upgrade)).toThrow(/duplicate column name/i);
+    const afterUpgrade = rawDb.prepare('PRAGMA foreign_key_check').all();
+    expect(afterUpgrade).toEqual([]);
+  });
+
+  it('persists the marker after simulated finalization failure and actual file DB close/reopen', async () => {
+    const folder = mkdtempSync(join(tmpdir(),'keydock-snapshot-reopen-'));
+    const file = join(folder,'synthetic.sqlite');
+    let rawDb: DatabaseSync | undefined;
+    try {
+      const initial = createRealSqliteD1(SCHEMA_SQL,file);
+      rawDb = initial.rawDb;
+      const store = new D1LicenseStore(initial.d1);
+      const engine = new KeyDockLicenseEngine(store,{now:()=>new Date('2027-01-02T00:00:00Z')});
+      const event: NormalizedWebhookEvent = {
+        provider:'creem',eventId:'synthetic-finalization-failure',type:'order_paid',rawEventType:'checkout.completed',
+        occurredAt:'2026-12-31T00:00:00Z',customerEmail:'fixture@example.test',customerName:'Synthetic',
+        productName:'Fixture',variantName:'Test',externalOrderId:'persistent-order',externalSubscriptionId:null,
+        amountCents:1000,currency:'USD',activationLimit:3,billingType:'one_time',paymentMethod:'card',
+        expiresAt:'2027-04-01T00:00:00Z',
+      };
+      let key = '';
+      store.finalizeWebhookEvent = async log => {
+        key = log.licenseKey!;
+        expect(rawDb!.prepare('SELECT snapshot_protection FROM licenses WHERE key=?').get(key)?.snapshot_protection).toBe(1);
+        throw new Error('synthetic finalization failure');
+      };
+      await expect(engine.applyWebhookEvent(event)).rejects.toThrow('synthetic finalization failure');
+      expect(key).not.toBe('');
+      expect((await store.listWebhookEvents()).some(x=>x.eventId===event.eventId && x.licenseKey===key)).toBe(false);
+      const original=(await store.getLicenseByKey(key))!;
+      rawDb.close(); rawDb=undefined;
+      const reopened=createRealSqliteD1(null,file); rawDb=reopened.rawDb;
+      const persisted=new D1LicenseStore(reopened.d1);
+      expect(rawDb.prepare('SELECT snapshot_protection FROM licenses WHERE key=?').get(key)?.snapshot_protection).toBe(1);
+      const stale={...original,external_order_id:'creem:wrong-order',activation_limit:12,expires_at:null,snapshot_protection:0};
+      expect(await persisted.bulkImportLicenses([stale])).toMatchObject({imported:0,skippedProtected:1});
+      rawDb.exec(generateD1MigrationSql([stale]));
+      expect(await persisted.getLicenseByKey(key)).toEqual(original);
+      // Valid current-order refund still finds the correct record without the
+      // historical successful-payment log.
+      const after=new KeyDockLicenseEngine(persisted,{now:()=>new Date('2027-01-02T00:00:00Z')});
+      const refund=await after.applyWebhookEvent({...event,eventId:'verified-after-reopen',type:'refunded',rawEventType:'refund.created'});
+      expect(refund.actionTaken).toBe('revoked');
+      expect((await after.validate({license_key:key})).status).toBe(400);
+    } finally { if(rawDb) rawDb.close(); rmSync(folder,{recursive:true,force:true}); }
+  });
+});
+
+describe('Verified order-collision enrichment persists snapshot protection', () => {
+  it.each(['D1 bulk','memory bulk'] as const)('%s protects an ordinary existing order when the first lookup misses and INSERT detects duplicate', async route => {
+    const {d1,rawDb}=createRealSqliteD1();
+    const store=route==='memory bulk'?new InMemoryLicenseStore([]):new D1LicenseStore(d1);
+    const engine=new KeyDockLicenseEngine(store,{now:()=>new Date('2027-01-02T00:00:00Z')});
+    const ordinary= parseAndAuditLemonSqueezyExport('key,status,activation_limit,payment_method,billing_type\nRACE-ORDER,active,3,card,one_time').items[0].record;
+    await store.bulkImportLicenses([{...ordinary,provider:'creem',external_order_id:'creem:collision-order'}]);
+    const originalFind=store.findLicenseByExternalRef.bind(store);
+    let first=true;
+    store.findLicenseByExternalRef= async ref=>{
+      if (first) {first=false;return null;}
+      return originalFind(ref);
+    };
+    const event:NormalizedWebhookEvent={
+      provider:'creem',eventId:'verified-collision',type:'order_paid',rawEventType:'checkout.completed',
+      occurredAt:'2026-12-31T00:00:00Z',customerEmail:'fixture@example.test',customerName:'Synthetic',
+      productName:'Fixture',variantName:'Test',externalOrderId:'collision-order',externalSubscriptionId:'linked-sub',
+      amountCents:1000,currency:'USD',activationLimit:3,billingType:'subscription',paymentMethod:'card',
+      expiresAt:'2027-03-01T00:00:00Z',
+    };
+    const finalize=store.finalizeWebhookEvent.bind(store);
+    let observed=false;
+    store.finalizeWebhookEvent=async log=>{
+      if (log.normalizedType==='order_paid' && log.licenseKey){
+        expect(log.licenseKey).toBe(ordinary.key);
+        const current=(await store.getLicenseByKey(log.licenseKey))!;
+        expect(current.external_subscription_id).toBe('creem:linked-sub');
+        if(route==='D1 bulk') expect(rawDb.prepare("SELECT snapshot_protection FROM licenses WHERE key='RACE-ORDER'").get()?.snapshot_protection).toBe(1);
+        const result=await store.bulkImportLicenses([{...current,external_subscription_id:'creem:old-sub',snapshot_protection:0} as LicenseRecord]);
+        expect(result).toMatchObject({imported:0,skippedProtected:1});
+        expect(await store.getLicenseByKey(log.licenseKey)).toEqual(current);
+        observed=true;
+      }
+      await finalize(log);
+    };
+    const payment=await engine.applyWebhookEvent(event);
+    expect(payment.licenseKey).toBe(ordinary.key);
+    expect(observed).toBe(true);
+    expect((await store.listLicenses()).length).toBe(1);
+    const refund=await engine.applyWebhookEvent({...event,eventId:'verified-collision-refund',type:'refunded',rawEventType:'refund.created'});
+    expect(refund.actionTaken).toBe('revoked');
+    expect((await engine.validate({license_key:ordinary.key})).status).toBe(400);
   });
 });

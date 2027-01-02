@@ -1,3 +1,4 @@
+import { importConflictSql, normalizeImportLifecycle, noProtectedSnapshotSql } from './import-lifecycle.ts';
 import { namespaceExternalRef } from './store.ts';
 import type {
   AuditBucket,
@@ -103,27 +104,26 @@ function normalizeStatus(raw: string | undefined | null, disabledFlag = false): 
 }
 
 function normalizePaymentMethod(raw: string | undefined | null): PaymentMethod {
-  const v = (raw ?? '').trim().toLowerCase();
-  if (v.includes('paypal')) return 'paypal';
-  if (v.includes('apple')) return 'apple_pay';
-  if (v.includes('alipay')) return 'alipay';
-  if (v.includes('wechat')) return 'wechat_pay';
-  if (v.includes('sepa')) return 'sepa';
-  if (v.includes('card') || v.includes('stripe') || v.includes('visa') || v.includes('master')) {
-    return 'card';
-  }
+  const v = (raw ?? '').trim().toLowerCase().replace(/[ -]/g, '_');
+  if (v === 'paypal') return 'paypal';
+  if (v === 'apple_pay' || v === 'applepay') return 'apple_pay';
+  if (v === 'alipay') return 'alipay';
+  if (v === 'wechat_pay' || v === 'wechatpay') return 'wechat_pay';
+  if (v === 'sepa' || v === 'sepa_debit') return 'sepa';
+  if (['card', 'credit_card', 'debit_card', 'visa', 'mastercard', 'master_card'].includes(v)) return 'card';
+  // A gateway name alone (e.g. Stripe) is not a payment method.
   return 'unknown';
 }
 
-function normalizeBillingType(raw: string | undefined | null, expiresAt: string | null): BillingType {
-  const v = (raw ?? '').trim().toLowerCase();
-  if (v.includes('sub') || v === 'recurring' || v === 'monthly' || v === 'yearly' || v === 'annual') {
+function normalizeBillingType(raw: string | undefined | null): BillingType | 'unknown' {
+  const v = (raw ?? '').trim().toLowerCase().replace(/[ -]/g, '_');
+  if (['subscription', 'recurring', 'monthly', 'yearly', 'annual'].includes(v)) {
     return 'subscription';
   }
-  if (v.includes('one') || v === 'lifetime' || v === 'buyout' || v === 'perpetual') {
+  if (['one_time', 'onetime', 'lifetime', 'buyout', 'perpetual'].includes(v)) {
     return 'one_time';
   }
-  return expiresAt ? 'subscription' : 'one_time';
+  return 'unknown';
 }
 
 function parseIntSafe(raw: unknown, fallback = 0): number {
@@ -275,7 +275,14 @@ function objectToLicenseRecord(
 
   const id = parseIntSafe(getField(raw, 'id', 'license_id') ?? getField(attrs, 'id'), 1000 + index);
   const disabledFlag = parseBoolFlag(getField(attrs, 'disabled', 'is_disabled'));
-  const status = normalizeStatus(String(getField(attrs, 'status', 'state') ?? 'inactive'), disabledFlag);
+  const rawStatus = String(getField(attrs, 'status', 'state') ?? 'inactive').trim().toLowerCase();
+  const orderState = String(getField(attrs, 'order_status') ?? '').trim().toLowerCase();
+  const refundedAt = normalizeIsoOrNull(getField(attrs, 'revoked_by_refund_at', 'refunded_at'));
+  // Official License Key status=disabled indicates access state, not a refund.
+  // updated_at is the license's last update; never treat it as refund evidence.
+  const refunded = rawStatus === 'refunded' || orderState === 'refunded' || refundedAt !== null;
+  const canceled = ['canceled', 'cancelled'].includes(rawStatus) || ['canceled', 'cancelled'].includes(orderState);
+  const status = refunded || canceled ? 'disabled' : normalizeStatus(rawStatus, disabledFlag);
   const activationLimit = parseIntSafe(
     getField(attrs, 'activation_limit', 'max_activations', 'seat_limit'),
     0,
@@ -290,13 +297,19 @@ function objectToLicenseRecord(
 
   const paymentMethod = normalizePaymentMethod(
     String(
-      getField(attrs, 'payment_method', 'payment_gateway', 'gateway', 'billing_method') ?? 'card',
+      getField(attrs, 'payment_method', 'payment_gateway', 'gateway', 'billing_method') ?? '',
     ),
   );
-  const billingType = normalizeBillingType(
-    String(getField(attrs, 'billing_type', 'order_type', 'subscription_status') ?? ''),
-    expiresAt,
-  );
+  const explicitBilling = normalizeBillingType(String(getField(attrs, 'billing_type', 'order_type') ?? ''));
+  const providedSub = getField(attrs, 'external_subscription_id', 'subscription_id');
+  const rawSub = typeof providedSub === 'string' || typeof providedSub === 'number' ? String(providedSub).trim() : '';
+  const subRef = rawSub && !/^(?:null|undefined|none|0|-)$/i.test(rawSub) &&
+    !/^(?:lemon_squeezy:)?ls_sub_\d+$/i.test(rawSub) ? rawSub : null;
+  // A subscription identifier can evidence recurring billing, but a contradictory
+  // explicit one-time type requires review, not an accidental recurring linkage.
+  const billingType = subRef
+    ? explicitBilling === 'one_time' ? 'unknown' : 'subscription'
+    : explicitBilling;
 
   // Import ONLY real Lemon Squeezy instance UUIDs (`identifier`).
   // Never fabricate fake `ls-inst-*` IDs when exports omit real UUIDs.
@@ -337,11 +350,13 @@ function objectToLicenseRecord(
     getField(attrs, 'variant_id') ?? getField(metaObj, 'variant_id'),
   );
 
-  const rawExtOrder = String(getField(attrs, 'external_order_id', 'order_id') ?? `ls_ord_${orderIdNum}`);
-  const rawExtSub =
-    billingType === 'subscription'
-      ? String(getField(attrs, 'external_subscription_id', 'subscription_id') ?? `ls_sub_${orderIdNum}`)
-      : null;
+  const providedOrder = Object.prototype.hasOwnProperty.call(attrs, 'external_order_id')
+    ? attrs.external_order_id
+    : getField(attrs, 'order_id') ?? getField(metaObj, 'order_id');
+  const orderRef = typeof providedOrder === 'string' || typeof providedOrder === 'number' ? String(providedOrder).trim() : '';
+  const rawExtOrder = orderRef && !/^(?:null|undefined|none|0|-)$/i.test(orderRef) &&
+    !/^(?:lemon_squeezy:)?ls_ord_\d+$/i.test(orderRef) ? orderRef : null;
+  const rawExtSub = billingType === 'subscription' ? subRef : null;
 
   return {
     id,
@@ -396,10 +411,12 @@ function objectToLicenseRecord(
     billing_type: billingType,
     disabled_reason:
       status === 'disabled'
-        ? String(getField(attrs, 'disabled_reason') ?? 'Disabled in Lemon Squeezy export')
+        ? String(getField(attrs, 'disabled_reason') ?? (refunded ? 'Refund recorded in export' : canceled ? 'Cancellation recorded in export' : 'Disabled in Lemon Squeezy export (refund not established)'))
         : null,
-    order_status: status === 'disabled' ? 'refunded' : 'paid',
-    revoked_by_refund_at: null,
+    // 'paid' is the current schema's non-terminal lifecycle sentinel. A key
+    // object alone does not establish that a customer's payment was settled.
+    order_status: refunded ? 'refunded' : canceled ? 'canceled' : 'paid',
+    revoked_by_refund_at: refundedAt,
   };
 }
 
@@ -511,6 +528,7 @@ export function auditLicenses(
   let missingInstanceUuidCount = 0;
   let activationLimitReachedCount = 0;
   let paypalRebindRiskCount = 0;
+  let billingMetadataUnknownCount = 0;
   let expiredOrDisabledCount = 0;
   let totalActiveInstances = 0;
 
@@ -536,6 +554,9 @@ export function auditLicenses(
     if (isMissingInstanceUuids) risks.push('instances_missing_uuid');
     if (isLimitReached) risks.push('activation_limit_reached');
     if (isPaypalRebindRisk) risks.push('paypal_rebind_risk');
+    const hasUnknownBilling = record.payment_method === 'unknown' || record.billing_type === 'unknown' ||
+      (record.billing_type === 'subscription' && !record.external_subscription_id);
+    if (hasUnknownBilling) risks.push('billing_metadata_unknown');
 
     let bucket: AuditBucket;
     let recommendedAction: string;
@@ -553,6 +574,7 @@ export function auditLicenses(
       if (isMissingInstanceUuids) missingInstanceUuidCount += 1;
       if (isLimitReached) activationLimitReachedCount += 1;
       if (isPaypalRebindRisk) paypalRebindRiskCount += 1;
+      if (hasUnknownBilling) billingMetadataUnknownCount += 1;
 
       if (isMissingInstanceUuids) {
         bucket = 'instances_missing_uuid';
@@ -567,13 +589,19 @@ export function auditLicenses(
       } else if (isLimitReached) {
         bucket = 'activation_limit_reached';
         recommendedAction = 'Preserve all active instance UUIDs or grant +1 grace seat during cutover.';
+      } else if (hasUnknownBilling) {
+        bucket = 'billing_metadata_unknown';
+        recommendedAction = 'Manual Review: verify original billing method, billing type and subscription linkage before cutover.';
       } else {
         bucket = 'active_seamless';
         seamlessCount += 1;
-        recommendedAction = 'Candidate for base-URL migration; verify client behavior, imported entitlements, and rollback in staging.';
+        recommendedAction = 'No listed seat/billing flags in the export. Verify client behavior, imported entitlements, billing, and rollback in staging before switching Base URL.';
       }
     }
 
+    if (hasUnknownBilling && bucket !== 'billing_metadata_unknown') {
+      recommendedAction += ' Verify missing billing evidence separately.';
+    }
     items.push({ record, bucket, risks, recommendedAction });
   }
 
@@ -591,6 +619,7 @@ export function auditLicenses(
       missingInstanceUuidCount,
       activationLimitReachedCount,
       paypalRebindRiskCount,
+      billingMetadataUnknownCount,
       expiredOrDisabledCount,
       totalActiveInstances,
       keygenAnnualSavingsUsd: KEYGEN_STARTER_ANNUAL_USD,
@@ -615,17 +644,21 @@ function sqlLiteral(val: string | number | null | undefined): string {
  * Generates ready-to-run Cloudflare D1 SQL migration script for `wrangler d1 execute`.
  * Uses `ON CONFLICT(key) DO UPDATE` (never `INSERT OR REPLACE`) and omits `id` so
  * SQLite AUTOINCREMENT assigns monotonic IDs without cascading instance deletes.
+ * A stale snapshot must not unlock a locally disabled/canceled/refunded license.
  */
 export function generateD1MigrationSql(records: LicenseRecord[]): string {
   const lines: string[] = [
+    '-- Requires snapshot_protection schema (fresh schema or reviewed legacy upgrade).',
     '-- KeyDock Cloudflare D1 Migration Seed (Lemon Squeezy Drop-In Export)',
     `-- Generated: ${new Date().toISOString()}`,
     `-- Total licenses: ${records.length}`,
+    '-- Webhook-managed and legacy-unknown keys are skipped; reconcile source evidence separately.',
     '-- Run: npx wrangler d1 execute keydock --config worker/wrangler.toml --remote --file=keydock-d1-migration.sql',
     '',
   ];
 
-  for (const r of records) {
+  for (const input of records) {
+    const r = normalizeImportLifecycle(input);
     const validInstances = r.instances.filter((inst) => isValidInstanceUuid(inst.id));
     // Preserve exact reported legacy seat usage (never inflate or drop seats for 0-UUID or partial-UUID keys).
     // Before inserting each real instance UUID, reclaim 1 unbacked legacy seat so the AFTER INSERT trigger
@@ -633,15 +666,15 @@ export function generateD1MigrationSql(records: LicenseRecord[]): string {
     const effectiveUsage = Math.max(r.activation_usage, validInstances.length);
 
     lines.push(
-      `INSERT INTO licenses (key, status, activation_limit, activation_usage, created_at, expires_at, store_id, order_id, order_item_id, product_id, product_name, variant_id, variant_name, customer_id, customer_name, customer_email, provider, external_order_id, external_subscription_id, payment_method, billing_type, disabled_reason, order_status, revoked_by_refund_at) VALUES (${sqlLiteral(r.key)}, ${sqlLiteral(r.status)}, ${sqlLiteral(r.activation_limit)}, ${sqlLiteral(effectiveUsage)}, ${sqlLiteral(r.created_at)}, ${sqlLiteral(r.expires_at)}, ${sqlLiteral(r.meta.store_id)}, ${sqlLiteral(r.meta.order_id)}, ${sqlLiteral(r.meta.order_item_id)}, ${sqlLiteral(r.meta.product_id)}, ${sqlLiteral(r.meta.product_name)}, ${sqlLiteral(r.meta.variant_id)}, ${sqlLiteral(r.meta.variant_name)}, ${sqlLiteral(r.meta.customer_id)}, ${sqlLiteral(r.meta.customer_name)}, ${sqlLiteral(r.meta.customer_email)}, ${sqlLiteral(r.provider)}, ${sqlLiteral(r.external_order_id)}, ${sqlLiteral(r.external_subscription_id)}, ${sqlLiteral(r.payment_method)}, ${sqlLiteral(r.billing_type)}, ${sqlLiteral(r.disabled_reason)}, ${sqlLiteral(r.order_status ?? 'paid')}, ${sqlLiteral(r.revoked_by_refund_at ?? null)}) ON CONFLICT(key) DO UPDATE SET status=CASE WHEN licenses.order_status='refunded' THEN 'disabled' ELSE excluded.status END, activation_limit=excluded.activation_limit, activation_usage=MAX(licenses.activation_usage, excluded.activation_usage), expires_at=excluded.expires_at, product_name=excluded.product_name, variant_id=excluded.variant_id, variant_name=excluded.variant_name, customer_name=excluded.customer_name, customer_email=excluded.customer_email, external_order_id=COALESCE(excluded.external_order_id, licenses.external_order_id), external_subscription_id=COALESCE(excluded.external_subscription_id, licenses.external_subscription_id), disabled_reason=CASE WHEN licenses.order_status='refunded' THEN licenses.disabled_reason ELSE excluded.disabled_reason END, order_status=CASE WHEN licenses.order_status='refunded' THEN 'refunded' ELSE excluded.order_status END, revoked_by_refund_at=COALESCE(licenses.revoked_by_refund_at, excluded.revoked_by_refund_at);`,
+      `INSERT INTO licenses (key, status, activation_limit, activation_usage, created_at, expires_at, store_id, order_id, order_item_id, product_id, product_name, variant_id, variant_name, customer_id, customer_name, customer_email, provider, external_order_id, external_subscription_id, payment_method, billing_type, disabled_reason, order_status, revoked_by_refund_at, snapshot_protection) SELECT ${sqlLiteral(r.key)}, ${sqlLiteral(r.status)}, ${sqlLiteral(r.activation_limit)}, ${sqlLiteral(effectiveUsage)}, ${sqlLiteral(r.created_at)}, ${sqlLiteral(r.expires_at)}, ${sqlLiteral(r.meta.store_id)}, ${sqlLiteral(r.meta.order_id)}, ${sqlLiteral(r.meta.order_item_id)}, ${sqlLiteral(r.meta.product_id)}, ${sqlLiteral(r.meta.product_name)}, ${sqlLiteral(r.meta.variant_id)}, ${sqlLiteral(r.meta.variant_name)}, ${sqlLiteral(r.meta.customer_id)}, ${sqlLiteral(r.meta.customer_name)}, ${sqlLiteral(r.meta.customer_email)}, ${sqlLiteral(r.provider)}, ${sqlLiteral(r.external_order_id)}, ${sqlLiteral(r.external_subscription_id)}, ${sqlLiteral(r.payment_method)}, ${sqlLiteral(r.billing_type)}, ${sqlLiteral(r.disabled_reason)}, ${sqlLiteral(r.order_status ?? 'paid')}, ${sqlLiteral(r.revoked_by_refund_at ?? null)}, 0 WHERE ${noProtectedSnapshotSql(sqlLiteral(r.key))} ON CONFLICT(key) DO UPDATE SET status=${importConflictSql.status}, activation_limit=excluded.activation_limit, activation_usage=MAX(licenses.activation_usage, excluded.activation_usage), expires_at=excluded.expires_at, product_name=excluded.product_name, variant_id=excluded.variant_id, variant_name=excluded.variant_name, customer_name=excluded.customer_name, customer_email=excluded.customer_email, external_order_id=${importConflictSql.externalOrder}, external_subscription_id=${importConflictSql.externalSubscription}, disabled_reason=${importConflictSql.disabledReason}, order_status=${importConflictSql.orderStatus}, revoked_by_refund_at=COALESCE(licenses.revoked_by_refund_at, excluded.revoked_by_refund_at);`,
     );
 
     for (const inst of validInstances) {
       lines.push(
-        `UPDATE licenses SET activation_usage = activation_usage - 1 WHERE key = ${sqlLiteral(r.key)} COLLATE NOCASE AND activation_usage > (SELECT COUNT(*) FROM license_instances WHERE license_key_id = licenses.id) AND (activation_limit IS NULL OR activation_limit <= 0 OR activation_usage - 1 < activation_limit) AND NOT EXISTS (SELECT 1 FROM license_instances WHERE id = ${sqlLiteral(inst.id)});`,
+        `UPDATE licenses SET activation_usage = activation_usage - 1 WHERE key = ${sqlLiteral(r.key)} COLLATE NOCASE AND ${noProtectedSnapshotSql('licenses.key')} AND activation_usage > (SELECT COUNT(*) FROM license_instances WHERE license_key_id = licenses.id) AND (activation_limit IS NULL OR activation_limit <= 0 OR activation_usage - 1 < activation_limit) AND NOT EXISTS (SELECT 1 FROM license_instances WHERE id = ${sqlLiteral(inst.id)});`,
       );
       lines.push(
-        `INSERT OR IGNORE INTO license_instances (id, license_key_id, license_key, name, created_at) SELECT ${sqlLiteral(inst.id)}, id, key, ${sqlLiteral(inst.name)}, ${sqlLiteral(inst.created_at)} FROM licenses WHERE key = ${sqlLiteral(r.key)} COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM license_instances WHERE id = ${sqlLiteral(inst.id)}) AND (activation_limit IS NULL OR activation_limit <= 0 OR activation_usage < activation_limit);`,
+        `INSERT OR IGNORE INTO license_instances (id, license_key_id, license_key, name, created_at) SELECT ${sqlLiteral(inst.id)}, id, key, ${sqlLiteral(inst.name)}, ${sqlLiteral(inst.created_at)} FROM licenses WHERE key = ${sqlLiteral(r.key)} COLLATE NOCASE AND ${noProtectedSnapshotSql('licenses.key')} AND NOT EXISTS (SELECT 1 FROM license_instances WHERE id = ${sqlLiteral(inst.id)}) AND (activation_limit IS NULL OR activation_limit <= 0 OR activation_usage < activation_limit);`,
       );
     }
   }
@@ -659,6 +692,7 @@ export function generateJsonSeed(report: MigrationAuditReport): KeyDockSeedDocum
       active_migratable: report.summary.activeMigratableCount,
       missing_instance_uuid: report.summary.missingInstanceUuidCount,
       paypal_rebind_risk: report.summary.paypalRebindRiskCount,
+      billing_metadata_unknown: report.summary.billingMetadataUnknownCount,
       activation_limit_reached: report.summary.activationLimitReachedCount,
     },
     licenses: report.items.map((item) => item.record),
